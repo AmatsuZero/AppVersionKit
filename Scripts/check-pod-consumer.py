@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Install a staged or published Pod into a clean copy of the iOS Demo."""
+import argparse
+import functools
+import http.server
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from contextlib import ExitStack
+from pathlib import Path
+
+
+def run(*args, cwd, env=None):
+    subprocess.run(args, cwd=cwd, env=env, check=True)
+
+
+def local_specs(work, archive, spec_file, stack):
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(archive.parent))
+    server = stack.enter_context(http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    stack.callback(server.shutdown)
+    spec = json.loads(spec_file.read_text())
+    spec["source"]["http"] = f"http://127.0.0.1:{server.server_port}/{archive.name}"
+    repo = work / "specs"
+    dest = repo / "AppVersionKit" / spec["version"] / "AppVersionKit.podspec.json"
+    dest.parent.mkdir(parents=True)
+    dest.write_text(json.dumps(spec))
+    run("git", "init", "-q", cwd=repo)
+    run("git", "add", ".", cwd=repo)
+    run("git", "-c", "user.name=Pod Consumer", "-c", "user.email=test@localhost",
+        "commit", "-qm", "Candidate spec", cwd=repo)
+    return repo.as_uri()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--archive", type=Path, help="Test this ZIP and its adjacent generated podspec")
+    source.add_argument("--specs-repo", help="Install the published version from this CocoaPods Specs repo")
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--simulator", required=True)
+    parser.add_argument("--result", required=True, type=Path)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    result = args.result.resolve()
+    with tempfile.TemporaryDirectory(prefix="avk-pod-") as temp, ExitStack() as stack:
+        work = Path(temp)
+        demo = work / "Demo"
+        shutil.copytree(root / "Demo", demo, ignore=shutil.ignore_patterns("xcuserdata", "project.xcworkspace"))
+        shutil.copytree(root / "Tests/PodConsumer", demo, dirs_exist_ok=True)
+        specs = args.specs_repo
+        if args.archive:
+            archive = args.archive.resolve(strict=True)
+            specs = local_specs(work, archive, archive.with_name("AppVersionKit.podspec.json"), stack)
+        env = dict(os.environ, AVK_VERSION=args.version, AVK_SPECS_SOURCE=specs,
+                   CP_HOME_DIR=str(work / "home"), CP_REPOS_DIR=str(work / "home/repos"),
+                   CP_CACHE_DIR=str(work / "cache"), COCOAPODS_DISABLE_STATS="true")
+        run("ruby", "configure.rb", cwd=demo, env=env)
+        run("pod", "install", cwd=demo, env=env)
+        run("xcodebuild", "test", "-workspace", "AppVersionDemo.xcworkspace", "-scheme", "AppVersionDemo",
+            "-destination", f"platform=iOS Simulator,id={args.simulator}", "-parallel-testing-enabled", "NO",
+            "-derivedDataPath", str(work / "derived"), "-resultBundlePath", str(result), "-quiet", cwd=demo, env=env)
+        summary = json.loads(subprocess.check_output(
+            ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result)]))
+        if summary["passedTests"] < 5 or summary["failedTests"] or summary["skippedTests"]:
+            raise SystemExit(f"Incomplete CocoaPods verification: {summary}")
+        print(f"AppVersionKit {args.version}: {summary['passedTests']} CocoaPods tests passed", flush=True)
+
+
+if __name__ == "__main__":
+    main()

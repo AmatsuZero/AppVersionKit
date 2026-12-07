@@ -1,0 +1,30 @@
+{
+  "name": "AppVersionKit",
+  "version": "__VERSION__",
+  "summary": "Runtime availability checks for App marketing versions.",
+  "homepage": "https://github.com/AmatsuZero/AppVersionKit",
+  "authors": "UgreenHome",
+  "license": { "type": "Proprietary" },
+  "source": {
+    "http": "__ARCHIVE_URL__",
+    "sha256": "__SHA256__"
+  },
+  "platforms": {
+    "ios": "15.1"
+  },
+  "cocoapods_version": ">= 1.17.0",
+  "swift_versions": [
+    "6.0"
+  ],
+  "source_files": "Sources/**/*.swift",
+  "preserve_paths": [
+    "Plugins/AppVersionMacros",
+    "ThirdPartyNotices/swift-syntax-LICENSE.txt"
+  ],
+  "pod_target_xcconfig": {
+    "OTHER_SWIFT_FLAGS": "$(inherited) -load-plugin-executable \"$(PODS_TARGET_SRCROOT)/Plugins/AppVersionMacros#AppVersionMacros\""
+  },
+  "user_target_xcconfig": {
+    "OTHER_SWIFT_FLAGS": "$(inherited) -load-plugin-executable \"$(PODS_ROOT)/AppVersionKit/Plugins/AppVersionMacros#AppVersionMacros\""
+  }
+}

@@ -1,0 +1,104 @@
+import AppVersionKit
+import XCTest
+
+private struct Fixed: AppVersionProvider { let currentVersion: AppVersion }
+private enum TestFailure: Error { case expected }
+
+@AppAvailable(min: "2.0.0")
+private func identity<T>(_ value: T, failing: Bool) async throws -> T {
+    try await asyncIdentity(value, failing: failing)
+}
+
+private func asyncIdentity<T>(_ value: T, failing: Bool) async throws -> T {
+    if failing { throw TestFailure.expected }
+    return value
+}
+
+private class Features {
+    @AppAvailable(min: "2.0.0", onUnavailable: .skip)
+    fileprivate static func trace(_ current: inout [Int]) -> Swift.Void {
+        defer { current.append(3) }
+        guard current.isEmpty else { return }
+        current += [0, 1].map { $0 + 1 }
+    }
+
+    @AppAvailable(max: "3.0.0") class func choice(_ flag: Bool) -> Int {
+        if flag { 4 } else { 9 }
+    }
+
+    @AppAvailable(min: "2.0.0")
+    func chooseWithReturn(_ flag: Bool) -> Int {
+        if flag { return 1 } else { return 2 }
+    }
+
+    @AppAvailable(min: "2.0.0")
+    func switchValue(_ value: Bool) -> Int {
+        switch value {
+        case true: 1
+        case false: 2
+        }
+    }
+
+    @AppAvailable(min: "2.0.0")
+    func unfinished() -> String { stop() }
+
+    private func stop() -> Never { fatalError("unfinished") }
+
+    @AppAvailable(min: "2.0.0")
+    func withConditionalPreamble() -> Int {
+        #if AVK_ALTERNATE
+        return 9
+        #endif
+        #if !AVK_ALTERNATE
+        7
+        #endif
+    }
+
+    @AppAvailable(min: nil, max: nil) func unchecked() -> Int { 12 }
+
+    @AppAvailable(min: "1.0.0")
+    func configured() -> Int {
+        #if AVK_ALTERNATE
+        22
+        #else
+        11
+        #endif
+    }
+
+    @AppAvailable(min: "2.0.0", onUnavailable: .skip)
+    func empty() -> () {}
+}
+
+final class ConsumerBehaviorTests: XCTestCase {
+    func testMatchingAndSkippedCalls() {
+        let features = Features()
+        var trace: [Int] = []
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 0, 0))) { Features.trace(&trace) }
+        XCTAssertEqual(trace, [])
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(2, 0, 0))) {
+            Features.trace(&trace)
+            features.empty()
+            XCTAssertEqual(features.chooseWithReturn(false), 2)
+            XCTAssertEqual(features.switchValue(true), 1)
+            XCTAssertEqual(trace, [1, 2, 3])
+            XCTAssertEqual(Features.choice(false), 9)
+            #if AVK_ALTERNATE
+            XCTAssertEqual(features.configured(), 22)
+            XCTAssertEqual(features.withConditionalPreamble(), 9)
+            #else
+            XCTAssertEqual(features.configured(), 11)
+            XCTAssertEqual(features.withConditionalPreamble(), 7)
+            #endif
+        }
+        XCTAssertEqual(features.unchecked(), 12)
+    }
+
+    func testAsyncReturnAndError() async throws {
+        try await AppVersionRuntime.withProvider(Fixed(currentVersion: .init(2, 0, 0))) {
+            let result = try await identity(42, failing: false)
+            XCTAssertEqual(result, 42)
+            do { _ = try await identity(42, failing: true); XCTFail("expected error") }
+            catch TestFailure.expected {}
+        }
+    }
+}

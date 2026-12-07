@@ -1,0 +1,12 @@
+source ENV.fetch('AVK_SPECS_SOURCE')
+platform :ios, '15.1'
+project 'AppVersionDemo'
+
+target 'AppVersionDemo' do
+  use_frameworks! :linkage => :static
+  pod 'AppVersionKit', ENV.fetch('AVK_VERSION')
+  pod 'GatedFeature', :path => 'GatedFeature'
+  target 'AppVersionDemoTests' do
+    inherit! :complete
+  end
+end

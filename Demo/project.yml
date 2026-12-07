@@ -1,0 +1,44 @@
+name: AppVersionDemo
+options:
+  deploymentTarget:
+    iOS: "15.1"
+  createIntermediateGroups: true
+packages:
+  AppVersionKit:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "2.5.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AppVersionDemo:
+    type: application
+    platform: iOS
+    sources: [AppVersionDemo]
+    dependencies:
+      - package: AppVersionKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.appversionkit.demo
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+  AppVersionDemoTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppVersionDemoTests]
+    dependencies:
+      - target: AppVersionDemo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.appversionkit.demo.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  AppVersionDemo:
+    build:
+      targets:
+        AppVersionDemo: all
+    test:
+      targets: [AppVersionDemoTests]

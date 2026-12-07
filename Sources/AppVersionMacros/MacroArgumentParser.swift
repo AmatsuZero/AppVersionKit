@@ -1,0 +1,87 @@
+import AppVersionModel
+import SwiftParser
+import SwiftSyntax
+import SwiftSyntaxBuilder
+
+struct AvailabilityArguments {
+    var min: AppVersion?
+    var minBuild: UInt?
+    var max: AppVersion?
+    var skip = false
+
+    init(_ attribute: AttributeSyntax) throws {
+        guard case let .argumentList(arguments) = attribute.arguments else { return }
+        var labels = Set<String>()
+        for argument in arguments {
+            guard let label = argument.label?.text, labels.insert(label).inserted else {
+                throw AvailabilityDiagnostic.error(argument, "label", "Expected a unique AppAvailable argument label")
+            }
+            switch label {
+            case "min": min = try Self.version(argument.expression)
+            case "minBuild": minBuild = try Self.build(argument.expression)
+            case "max": max = try Self.version(argument.expression)
+            case "onUnavailable":
+                guard let member = argument.expression.as(MemberAccessExprSyntax.self),
+                      ["assert", "skip"].contains(member.declName.baseName.text) else {
+                    throw AvailabilityDiagnostic.error(argument.expression, "policy", "Expected .assert or .skip")
+                }
+                if let base = member.base, !Self.isPolicyType(base) {
+                    throw AvailabilityDiagnostic.error(base, "policy", "Expected .assert or .skip")
+                }
+                skip = member.declName.baseName.text == "skip"
+            default: throw AvailabilityDiagnostic.error(argument, "label", "Unknown AppAvailable argument")
+            }
+        }
+        if minBuild != nil && min == nil {
+            throw AvailabilityDiagnostic.error(attribute, "buildWithoutMin", "minBuild requires a min version")
+        }
+        if let min, let max, min >= max {
+            throw AvailabilityDiagnostic.error(attribute, "range", "min version must be lower than max")
+        }
+    }
+
+    private static func isPolicyType(_ base: ExprSyntax) -> Bool {
+        if let type = base.as(DeclReferenceExprSyntax.self) {
+            return type.baseName.text == "AppAvailabilityFailurePolicy"
+        }
+        guard let qualified = base.as(MemberAccessExprSyntax.self) else { return false }
+        return qualified.base?.as(DeclReferenceExprSyntax.self)?.baseName.text == "AppVersionKit"
+            && qualified.declName.baseName.text == "AppAvailabilityFailurePolicy"
+    }
+
+    private static func version(_ expression: ExprSyntax) throws -> AppVersion? {
+        if expression.is(NilLiteralExprSyntax.self) { return nil }
+        guard let value = expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue,
+              let version = try? AppVersion(parsing: value) else {
+            throw AvailabilityDiagnostic.error(expression, "version", "Invalid App version format; expected a literal such as \"3.2.0\"")
+        }
+        return version
+    }
+
+    private static func build(_ expression: ExprSyntax) throws -> UInt? {
+        if expression.is(NilLiteralExprSyntax.self) { return nil }
+        if let literal = expression.as(IntegerLiteralExprSyntax.self), !literal.hasError {
+            let radix = literal.radix
+            let digits = literal.literal.text.dropFirst(radix.literalPrefix.count).filter { $0 != "_" }
+            if let value = UInt(digits, radix: radix.size) { return value }
+        }
+        throw AvailabilityDiagnostic.error(expression, "build", "minBuild must be a nonnegative UInt literal")
+    }
+
+    var availabilityCheck: ExprSyntax {
+        if let minBuild {
+            return "AppVersionKit.AppVersionRuntime.isAvailable(min: \(Self.bound(min)), minBuild: \(raw: minBuild), max: \(Self.bound(max)))"
+        }
+        return "AppVersionKit.AppVersionRuntime.isAvailable(min: \(Self.bound(min)), max: \(Self.bound(max)))"
+    }
+
+    private static func bound(_ version: AppVersion?) -> ExprSyntax {
+        guard let version else { return "nil" }
+        return ".init(\(raw: version.major), \(raw: version.minor), \(raw: version.patch))"
+    }
+
+    var requirements: String {
+        let buildSuffix = minBuild.map { " (build \($0))" } ?? ""
+        return [min.map { ">= \($0)\(buildSuffix)" }, max.map { "< \($0)" }].compactMap { $0 }.joined(separator: ", ")
+    }
+}

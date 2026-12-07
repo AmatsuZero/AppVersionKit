@@ -1,0 +1,89 @@
+import AppVersionKit
+import Foundation
+
+@AppAvailable(min: "2.0.0")
+func protectedValue() -> Int { 42 }
+
+@AppAvailable(min: "2.0.0", onUnavailable: .skip)
+func appendValue(_ values: inout [Int]) { values.append(7) }
+
+@AppAvailable(min: "1.11.0", minBuild: 1200, max: "2.0.0", onUnavailable: .skip)
+private func markAvailable(_ called: inout Bool) { called = true }
+
+@AppAvailableClass(min: "1.11.0", minBuild: 1200, max: "2.0.0")
+private final class BuildGatedFeature {}
+
+@AppAvailableClass(min: "2.0.0", max: "3.0.0")
+private class Feature {
+    required init(value: Int) {
+        FileHandle.standardOutput.write(Data("created \(value)\n".utf8))
+    }
+
+    convenience init() { self.init(value: 7) }
+}
+
+private final class InheritedFeature: Feature {}
+
+@AppAvailableClass(min: "2.0.0")
+private final class ImplicitFeature {}
+
+@AppAvailableClass(min: "2.0.0")
+private final class InheritedInitializer: NSObject {}
+
+private struct FixedVersion: AppVersionProvider {
+    let currentVersion: AppVersion
+}
+
+@AppAvailableClass(min: "2.0.0")
+private final class Record: Codable, Sendable {
+    let value: Int
+    init(value: Int) { self.value = value }
+}
+
+@main enum Consumer {
+    static func main() throws {
+        switch CommandLine.arguments.last {
+        case "build":
+            var called = false
+            markAvailable(&called)
+            print(called)
+        case "buildClass":
+            _ = BuildGatedFeature()
+            print("created")
+        case "assert": print(protectedValue())
+        case "skip":
+            var values: [Int] = []
+            appendValue(&values)
+            print(values)
+        case "class": _ = Feature(value: 7)
+        case "inherited": _ = InheritedFeature()
+        case "implicit":
+            _ = ImplicitFeature()
+            print("created")
+        case "inheritedInit":
+            _ = InheritedInitializer()
+            print("created")
+        case "secondInstance":
+            AppVersionRuntime.withProvider(FixedVersion(currentVersion: .init(2, 0, 0))) {
+                _ = ImplicitFeature()
+            }
+            _ = ImplicitFeature()
+            print("created twice")
+        case "decode":
+            let bytes = Data(#"{"value":7}"#.utf8)
+            let record = try JSONDecoder().decode(Record.self, from: bytes)
+            let encoded = try JSONEncoder().encode(record)
+            precondition(encoded == bytes)
+            print(record.value)
+        case "cache":
+            let first = AppVersionRuntime.current
+            let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
+            let replacement = ["CFBundleShortVersionString": "9.0.0"]
+            let bytes = try PropertyListSerialization.data(fromPropertyList: replacement, format: .xml, options: 0)
+            try bytes.write(to: plist)
+            precondition(AppVersionRuntime.current == first)
+            print(first)
+        default: preconditionFailure("unknown test case")
+        }
+    }
+}
