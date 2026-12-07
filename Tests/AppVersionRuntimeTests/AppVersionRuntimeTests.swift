@@ -11,7 +11,19 @@ private struct Fixed: AppVersionProvider {
         self.currentBuild = currentBuild
     }
 }
+
 private enum Sentinel: Error { case error }
+private final class EventRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [AppAvailabilityEvent] = []
+
+    func append(_ event: AppAvailabilityEvent) {
+        lock.withLock { values.append(event) }
+    }
+
+    var events: [AppAvailabilityEvent] { lock.withLock { values } }
+}
+
 private final class Counter: AppVersionProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -22,6 +34,7 @@ private final class Counter: AppVersionProvider, @unchecked Sendable {
         lock.withLock { count += 1 }
         return AppVersion(3, 2, 0)
     }
+
     var currentBuild: AppBuild? {
         lock.withLock { buildCount += 1 }
         return .init(1200)
@@ -29,6 +42,30 @@ private final class Counter: AppVersionProvider, @unchecked Sendable {
 }
 
 final class AppVersionRuntimeTests: XCTestCase {
+    func testAvailabilityEventsAreOptInAndQueriesDoNotRecordThem() {
+        let recorder = EventRecorder()
+        AppVersionRuntime.configureAvailabilityEventHandler { recorder.append($0) }
+        defer { AppVersionRuntime.configureAvailabilityEventHandler(nil) }
+
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 0, 0))) {
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(2, 0, 0)))
+        }
+        XCTAssertTrue(recorder.events.isEmpty)
+
+        let expected = AppAvailabilityEvent(
+            kind: .function,
+            declaration: "showPayment",
+            min: .init(2, 0, 0),
+            minBuild: 1200,
+            max: .init(3, 0, 0),
+            feature: "NewPayment",
+            failurePolicy: .skip
+        )
+        AppVersionRuntime.recordUnavailable(expected)
+        XCTAssertEqual(recorder.events.count, 1)
+        XCTAssertEqual(recorder.events[0], expected)
+    }
+
     func testQueries() {
         let min = AppVersion(3, 2, 0), max = AppVersion(4, 0, 0)
         for (v, want) in [(AppVersion(3, 1, 9), false), (min, true), (AppVersion(3, 9, 9), true), (max, false)] {
@@ -57,16 +94,16 @@ final class AppVersionRuntimeTests: XCTestCase {
         let minimum = AppVersion(1, 11, 0)
         let maximum = AppVersion(1, 12, 0)
         for (version, build, expected) in [
-            (AppVersion(1, 10, 9), AppBuild(9_999), false),
-            (minimum, AppBuild(1_199), false),
-            (minimum, AppBuild(1_200), true),
-            (minimum, AppBuild(1_201), true),
+            (AppVersion(1, 10, 9), AppBuild(9999), false),
+            (minimum, AppBuild(1199), false),
+            (minimum, AppBuild(1200), true),
+            (minimum, AppBuild(1201), true),
             (AppVersion(1, 11, 1), AppBuild(1), true),
-            (maximum, AppBuild(9_999), false)
+            (maximum, AppBuild(9999), false),
         ] {
             AppVersionRuntime.withProvider(Fixed(currentVersion: version, currentBuild: build)) {
                 XCTAssertEqual(
-                    AppVersionRuntime.isAvailable(min: minimum, minBuild: 1_200, max: maximum),
+                    AppVersionRuntime.isAvailable(min: minimum, minBuild: 1200, max: maximum),
                     expected,
                     "\(version) (\(build))"
                 )
@@ -77,12 +114,12 @@ final class AppVersionRuntimeTests: XCTestCase {
     func testMinimumBuildDoesNotReadBuildUntilVersionMatches() {
         let provider = Counter()
         AppVersionRuntime.withProvider(provider) {
-            XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1_200))
-            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(4, 0, 0), minBuild: 1_200))
-            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(3, 2, 0), minBuild: 1_200, max: .init(3, 2, 0)))
+            XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(4, 0, 0), minBuild: 1200))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(3, 2, 0), minBuild: 1200, max: .init(3, 2, 0)))
             XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(3, 2, 0)))
             XCTAssertEqual(provider.buildReads, 0)
-            XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(3, 2, 0), minBuild: 1_200))
+            XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(3, 2, 0), minBuild: 1200))
             XCTAssertEqual(provider.buildReads, 1)
             XCTAssertEqual(provider.reads, 5)
         }
@@ -94,7 +131,7 @@ final class AppVersionRuntimeTests: XCTestCase {
         }
         AppVersionRuntime.withProvider(VersionOnly()) {
             XCTAssertTrue(AppVersionRuntime.isAvailable(min: .init(1, 11, 0)))
-            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1_200))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200))
         }
     }
 

@@ -7,7 +7,18 @@ private struct FixedFeatureFlags: FeatureFlagProvider {
 
     func isEnabled(_ feature: String) -> Bool { enabled.contains(feature) }
 }
+
 private enum TestFailure: Error { case expected }
+private final class EventRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [AppAvailabilityEvent] = []
+
+    func append(_ event: AppAvailabilityEvent) {
+        lock.withLock { values.append(event) }
+    }
+
+    var events: [AppAvailabilityEvent] { lock.withLock { values } }
+}
 
 @AppAvailable(min: "2.0.0")
 private func identity<T>(_ value: T, failing: Bool) async throws -> T {
@@ -24,7 +35,7 @@ private func featureOnly(_ calls: inout Int) { calls += 1 }
 
 private class Features {
     @AppAvailable(min: "2.0.0", onUnavailable: .skip)
-    fileprivate static func trace(_ current: inout [Int]) -> Swift.Void {
+    fileprivate static func trace(_ current: inout [Int]) {
         defer { current.append(3) }
         guard current.isEmpty else { return }
         current += [0, 1].map { $0 + 1 }
@@ -55,10 +66,10 @@ private class Features {
     @AppAvailable(min: "2.0.0")
     func withConditionalPreamble() -> Int {
         #if AVK_ALTERNATE
-        return 9
+            return 9
         #endif
         #if !AVK_ALTERNATE
-        7
+            7
         #endif
     }
 
@@ -67,14 +78,14 @@ private class Features {
     @AppAvailable(min: "1.0.0")
     func configured() -> Int {
         #if AVK_ALTERNATE
-        22
+            22
         #else
-        11
+            11
         #endif
     }
 
     @AppAvailable(min: "2.0.0", onUnavailable: .skip)
-    func empty() -> () {}
+    func empty() {}
 }
 
 @AppAvailableClass(max: "3.0.0")
@@ -118,11 +129,11 @@ final class ConsumerBehaviorTests: XCTestCase {
             XCTAssertEqual(trace, [1, 2, 3])
             XCTAssertEqual(Features.choice(false), 9)
             #if AVK_ALTERNATE
-            XCTAssertEqual(features.configured(), 22)
-            XCTAssertEqual(features.withConditionalPreamble(), 9)
+                XCTAssertEqual(features.configured(), 22)
+                XCTAssertEqual(features.withConditionalPreamble(), 9)
             #else
-            XCTAssertEqual(features.configured(), 11)
-            XCTAssertEqual(features.withConditionalPreamble(), 7)
+                XCTAssertEqual(features.configured(), 11)
+                XCTAssertEqual(features.withConditionalPreamble(), 7)
             #endif
         }
         XCTAssertEqual(features.unchecked(), 12)
@@ -132,17 +143,29 @@ final class ConsumerBehaviorTests: XCTestCase {
         try await AppVersionRuntime.withProvider(Fixed(currentVersion: .init(2, 0, 0))) {
             let result = try await identity(42, failing: false)
             XCTAssertEqual(result, 42)
-            do { _ = try await identity(42, failing: true); XCTFail("expected error") }
-            catch TestFailure.expected {}
+            do {
+                _ = try await identity(42, failing: true)
+                XCTFail("expected error")
+            } catch TestFailure.expected {}
         }
     }
 
     func testFeatureOnlySkipUsesTheScopedProvider() {
         var calls = 0
+        let recorder = EventRecorder()
+        AppVersionRuntime.configureAvailabilityEventHandler { recorder.append($0) }
+        defer { AppVersionRuntime.configureAvailabilityEventHandler(nil) }
         AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: [])) {
             featureOnly(&calls)
         }
         XCTAssertEqual(calls, 0)
+        XCTAssertEqual(recorder.events.count, 1)
+        XCTAssertEqual(recorder.events[0].kind, .function)
+        XCTAssertEqual(recorder.events[0].declaration, "featureOnly")
+        XCTAssertEqual(recorder.events[0].feature, "MacroFeature")
+        XCTAssertEqual(recorder.events[0].failurePolicy, .skip)
+        XCTAssertFalse(recorder.events[0].sourceFile.isEmpty)
+        XCTAssertGreaterThan(recorder.events[0].line, 0)
 
         AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: ["MacroFeature"])) {
             featureOnly(&calls)

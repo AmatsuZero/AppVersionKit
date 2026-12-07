@@ -50,6 +50,10 @@ private final class Checkout {}
 
 @main enum Consumer {
     static func main() throws {
+        AppVersionRuntime.configureAvailabilityEventHandler { event in
+            let message = "AVK_EVENT \(event.kind.rawValue) \(event.declaration) \(event.sourceFile):\(event.line):\(event.column)\n"
+            FileHandle.standardError.write(Data(message.utf8))
+        }
         switch CommandLine.arguments.last {
         case "flags":
             precondition(!AppVersionRuntime.isAvailable(feature: "Checkout"))

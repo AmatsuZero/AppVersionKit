@@ -25,12 +25,14 @@ struct AvailabilityArguments {
             case "severity":
                 guard let member = argument.expression.as(MemberAccessExprSyntax.self),
                       AppAvailabilityDiagnosticSeverity(rawValue: member.declName.baseName.text) != nil,
-                      member.base.map({ Self.isEnumType($0, name: "AppAvailabilityDiagnosticSeverity", module: "AppVersionModel") }) ?? true else {
+                      member.base.map({ Self.isEnumType($0, name: "AppAvailabilityDiagnosticSeverity", module: "AppVersionModel") }) ?? true
+                else {
                     throw AvailabilityDiagnostic.error(argument.expression, "severity", "Expected .warning or .error")
                 }
             case "onUnavailable":
                 guard let member = argument.expression.as(MemberAccessExprSyntax.self),
-                      ["assert", "skip"].contains(member.declName.baseName.text) else {
+                      ["assert", "skip"].contains(member.declName.baseName.text)
+                else {
                     throw AvailabilityDiagnostic.error(argument.expression, "policy", "Expected .assert or .skip")
                 }
                 if let base = member.base, !Self.isEnumType(base, name: "AppAvailabilityFailurePolicy", module: "AppVersionRuntime") {
@@ -40,7 +42,7 @@ struct AvailabilityArguments {
             default: throw AvailabilityDiagnostic.error(argument, "label", "Unknown AppAvailable argument")
             }
         }
-        if minBuild != nil && min == nil {
+        if minBuild != nil, min == nil {
             throw AvailabilityDiagnostic.error(attribute, "buildWithoutMin", "minBuild requires a min version")
         }
         if let min, let max, min >= max {
@@ -60,7 +62,8 @@ struct AvailabilityArguments {
     private static func version(_ expression: ExprSyntax) throws -> AppVersion? {
         if expression.is(NilLiteralExprSyntax.self) { return nil }
         guard let value = expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue,
-              let version = try? AppVersion(parsing: value) else {
+              let version = try? AppVersion(parsing: value)
+        else {
             throw AvailabilityDiagnostic.error(expression, "version", "Invalid App version format; expected a literal such as \"3.2.0\"")
         }
         return version
@@ -79,7 +82,8 @@ struct AvailabilityArguments {
     private static func feature(_ expression: ExprSyntax) throws -> String? {
         if expression.is(NilLiteralExprSyntax.self) { return nil }
         guard let value = expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue,
-              value.contains(where: { !$0.isWhitespace }) else {
+              value.contains(where: { !$0.isWhitespace })
+        else {
             throw AvailabilityDiagnostic.error(expression, "feature", "feature must be a nonempty string literal")
         }
         return value
@@ -114,5 +118,32 @@ struct AvailabilityArguments {
         guard let feature else { return "App version \(versions)" }
         guard !versions.isEmpty else { return "feature \"\(feature)\" enabled" }
         return "App version \(versions), feature \"\(feature)\" enabled"
+    }
+
+    func unavailableEvent(
+        declaration: String,
+        kind: String,
+        failurePolicy: String,
+        sourceFile: ExprSyntax?,
+        line: ExprSyntax?,
+        column: ExprSyntax?
+    ) -> ExprSyntax {
+        let call = FunctionCallExprSyntax(callee: ExprSyntax("AppVersionKit.AppAvailabilityEvent")) {
+            LabeledExprSyntax(label: "kind", expression: ExprSyntax(".\(raw: kind)"))
+            LabeledExprSyntax(label: "declaration", expression: StringLiteralExprSyntax(content: declaration))
+            LabeledExprSyntax(label: "sourceFile", expression: sourceFile ?? ExprSyntax("\"\""))
+            LabeledExprSyntax(label: "line", expression: line ?? ExprSyntax("0"))
+            LabeledExprSyntax(label: "column", expression: column ?? ExprSyntax("0"))
+            LabeledExprSyntax(label: "min", expression: Self.bound(min))
+            if let minBuild {
+                LabeledExprSyntax(label: "minBuild", expression: IntegerLiteralExprSyntax(literal: .integerLiteral(String(minBuild))))
+            }
+            LabeledExprSyntax(label: "max", expression: Self.bound(max))
+            if let feature {
+                LabeledExprSyntax(label: "feature", expression: StringLiteralExprSyntax(content: feature))
+            }
+            LabeledExprSyntax(label: "failurePolicy", expression: ExprSyntax(".\(raw: failurePolicy)"))
+        }
+        return ExprSyntax(call)
     }
 }

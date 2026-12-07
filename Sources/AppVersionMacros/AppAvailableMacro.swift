@@ -27,12 +27,32 @@ public struct AppAvailableMacro: BodyMacro {
         }
         let arguments = try AvailabilityArguments(node)
         let returnsVoid = isVoid(function.signature.returnClause?.type)
-        if arguments.skip && !returnsVoid {
+        if arguments.skip, !returnsVoid {
             throw AvailabilityDiagnostic.error(node, "skip", ".skip requires a Void-returning function")
         }
         guard arguments.hasRequirement else { return Array(body.statements) }
+        let sourceLocation = context.location(of: node)
         let message = "\(function.name.text) requires \(arguments.requirementDescription)"
-        let failure: CodeBlockItemSyntax = arguments.skip ? "return" : "Swift.preconditionFailure(\(literal: message))"
+        let event = arguments.unavailableEvent(
+            declaration: function.name.text,
+            kind: "function",
+            failurePolicy: arguments.skip ? "skip" : "assert",
+            sourceFile: sourceLocation?.file,
+            line: sourceLocation?.line,
+            column: sourceLocation?.column
+        )
+        let sourceFile = sourceLocation?.file ?? ExprSyntax("#fileID")
+        let sourceLine = sourceLocation?.line ?? ExprSyntax("#line")
+        let failure: CodeBlockItemSyntax = arguments.skip
+            ? "AppVersionKit.AppVersionRuntime.recordUnavailable(\(event))\nreturn"
+            : """
+            AppVersionKit.AppVersionRuntime.unavailable(
+                \(event),
+                message: \(literal: message),
+                file: \(sourceFile),
+                line: \(sourceLine)
+            )
+            """
         let available = arguments.availabilityCheck
         // Keep single-expression return inference, including Never and if/switch
         // branches that contain explicit returns. A second statement disables it.
@@ -45,17 +65,17 @@ public struct AppAvailableMacro: BodyMacro {
             return [CodeBlockItemSyntax(item: .expr(ExprSyntax(branch)))]
         }
         let check: CodeBlockItemSyntax = """
-            guard \(available) else {
-                \(failure)
-            }
-            """
+        guard \(available) else {
+            \(failure)
+        }
+        """
         return [check] + Array(body.statements)
     }
 
     public static func expansion(
         of node: AttributeSyntax,
-        providingBodyFor closure: ClosureExprSyntax,
-        in context: some MacroExpansionContext
+        providingBodyFor _: ClosureExprSyntax,
+        in _: some MacroExpansionContext
     ) throws -> [CodeBlockItemSyntax] {
         throw AvailabilityDiagnostic.error(node, "declaration", "@AppAvailable is not supported on this declaration")
     }

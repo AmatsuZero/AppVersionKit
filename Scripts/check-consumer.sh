@@ -49,28 +49,28 @@ from pathlib import Path
 import os, plistlib, resource, signal, subprocess, sys
 scratch = Path(sys.argv[1])
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-cases = [("2.0.0", "assert", "42"), ("2.0.0", "skip", "[7]"),
-         ("1.9.9", "skip", "[]"), ("1.9.9", "assert", None),
-         (None, "skip", None), ("3.2", "skip", None), (12, "skip", None),
-         ("2.0.0", "cache", "2.0.0"),
-         ("2.0.0", "class", "created 7"), ("1.9.9", "class", None), ("3.0.0", "class", None),
-         ("2.9.9", "inherited", "created 7"), ("1.9.9", "inherited", None),
-         ("2.0.0", "implicit", "created"), ("1.9.9", "implicit", None),
-         ("2.0.0", "inheritedInit", "created"), ("1.9.9", "inheritedInit", None),
-         ("2.0.0", "secondInstance", "created twice"), ("1.9.9", "secondInstance", None),
-         ("2.0.0", "decode", "7"), ("1.9.9", "decode", None),
-         (None, "flags", "false"), (None, "closedFlagClass", None)]
+cases = [("2.0.0", "assert", "42", None), ("2.0.0", "skip", "[7]", None),
+         ("1.9.9", "skip", "[]", "function appendValue"), ("1.9.9", "assert", None, "function protectedValue"),
+         (None, "skip", None, None), ("3.2", "skip", None, None), (12, "skip", None, None),
+         ("2.0.0", "cache", "2.0.0", None),
+         ("2.0.0", "class", "created 7", None), ("1.9.9", "class", None, "type Feature"), ("3.0.0", "class", None, "type Feature"),
+         ("2.9.9", "inherited", "created 7", None), ("1.9.9", "inherited", None, "type Feature"),
+         ("2.0.0", "implicit", "created", None), ("1.9.9", "implicit", None, "type ImplicitFeature"),
+         ("2.0.0", "inheritedInit", "created", None), ("1.9.9", "inheritedInit", None, "type InheritedInitializer"),
+         ("2.0.0", "secondInstance", "created twice", None), ("1.9.9", "secondInstance", None, "type ImplicitFeature"),
+         ("2.0.0", "decode", "7", None), ("1.9.9", "decode", None, "type Record"),
+         (None, "flags", "false", None), (None, "closedFlagClass", None, "type Checkout")]
 build_cases = [
-    ("1.10.9", "9999", "build", "false"), ("1.11.0", "1199", "build", "false"),
-    ("1.11.0", "1200", "build", "true"), ("1.11.0", "1200.1", "build", "true"),
-    ("1.11.0", None, "build", "false"), ("1.11.0", "invalid", "build", "false"),
-    ("1.11.1", None, "build", "true"),
-    ("1.11.1", "1", "build", "true"), ("2.0.0", "9999", "build", "false"),
-    ("1.11.0", "1199", "buildClass", None), ("1.11.0", "1200", "buildClass", "created"),
-    ("1.11.1", "1", "buildClass", "created"),
+    ("1.10.9", "9999", "build", "false", "function markAvailable"), ("1.11.0", "1199", "build", "false", "function markAvailable"),
+    ("1.11.0", "1200", "build", "true", None), ("1.11.0", "1200.1", "build", "true", None),
+    ("1.11.0", None, "build", "false", "function markAvailable"), ("1.11.0", "invalid", "build", "false", "function markAvailable"),
+    ("1.11.1", None, "build", "true", None),
+    ("1.11.1", "1", "build", "true", None), ("2.0.0", "9999", "build", "false", "function markAvailable"),
+    ("1.11.0", "1199", "buildClass", None, "type BuildGatedFeature"), ("1.11.0", "1200", "buildClass", "created", None),
+    ("1.11.1", "1", "buildClass", "created", None),
 ]
-fixtures = [(version, None, mode, expected) for version, mode, expected in cases] + build_cases
-for index, (version, build, mode, expected) in enumerate(fixtures):
+fixtures = [(version, None, mode, expected, event) for version, mode, expected, event in cases] + build_cases
+for index, (version, build, mode, expected, event) in enumerate(fixtures):
     bundle = scratch / f"Fixture{index}.app/Contents"
     binary = bundle / "MacOS/Probe"
     binary.parent.mkdir(parents=True)
@@ -95,5 +95,10 @@ for index, (version, build, mode, expected) in enumerate(fixtures):
         assert result.returncode in (-signal.SIGTRAP, -signal.SIGILL), (mode, version, result)
     else:
         assert (result.returncode, result.stdout.strip()) == (0, expected), (mode, version, result)
+    if event is None:
+        assert "AVK_EVENT " not in result.stderr, (mode, version, result.stderr)
+    else:
+        assert f"AVK_EVENT {event} " in result.stderr, (mode, version, result.stderr)
+        assert "BundleConsumer.swift:" in result.stderr, (mode, version, result.stderr)
     print(f"PASS Bundle {version!r}, build {build!r}, {mode}: {result.returncode}")
 PY

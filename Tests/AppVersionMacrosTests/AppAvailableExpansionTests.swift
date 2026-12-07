@@ -1,3 +1,4 @@
+// swiftlint:disable line_length
 import AppVersionMacros
 import SwiftSyntaxMacrosTestSupport
 import XCTest
@@ -13,7 +14,12 @@ final class AppAvailableExpansionTests: XCTestCase {
                 if AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200, max: .init(2, 0, 0)) {
                     42
                 } else {
-                    Swift.preconditionFailure("answer requires App version >= 1.11.0 (build 1200), < 2.0.0")
+                    AppVersionKit.AppVersionRuntime.unavailable(
+                        AppVersionKit.AppAvailabilityEvent(kind: .function, declaration: "answer", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: .init(1, 11, 0), minBuild: 1200, max: .init(2, 0, 0), failurePolicy: .assert),
+                        message: "answer requires App version >= 1.11.0 (build 1200), < 2.0.0",
+                        file: "TestModule/test.swift",
+                        line: 1
+                    )
                 }
             }
             """, macros: ["AppAvailable": AppAvailableMacro.self]
@@ -30,7 +36,12 @@ final class AppAvailableExpansionTests: XCTestCase {
                 if AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200, max: .init(2, 0, 0), feature: "NewPayment") {
                     42
                 } else {
-                    Swift.preconditionFailure(#"answer requires App version >= 1.11.0 (build 1200), < 2.0.0, feature "NewPayment" enabled"#)
+                    AppVersionKit.AppVersionRuntime.unavailable(
+                        AppVersionKit.AppAvailabilityEvent(kind: .function, declaration: "answer", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: .init(1, 11, 0), minBuild: 1200, max: .init(2, 0, 0), feature: "NewPayment", failurePolicy: .assert),
+                        message: #"answer requires App version >= 1.11.0 (build 1200), < 2.0.0, feature "NewPayment" enabled"#,
+                        file: "TestModule/test.swift",
+                        line: 1
+                    )
                 }
             }
             """, macros: ["AppAvailable": AppAvailableMacro.self]
@@ -55,7 +66,12 @@ final class AppAvailableExpansionTests: XCTestCase {
 
                 nonisolated(unsafe) private var __macro_local_15appVersionCheckfMu_: Swift.Never? = {
                     guard AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: "NewPayment") else {
-                        Swift.preconditionFailure(#"Feature requires feature "NewPayment" enabled"#)
+                            AppVersionKit.AppVersionRuntime.unavailable(
+                                AppVersionKit.AppAvailabilityEvent(kind: .type, declaration: "Feature", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: nil, max: nil, feature: "NewPayment", failurePolicy: .assert),
+                                message: #"Feature requires feature "NewPayment" enabled"#,
+                                file: "TestModule/test.swift",
+                                line: 1
+                            )
                     }
                     return nil
                 }()
@@ -70,6 +86,7 @@ final class AppAvailableExpansionTests: XCTestCase {
             expandedSource: """
             func load() {
                 guard AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: #"Payment "Beta""#) else {
+                    AppVersionKit.AppVersionRuntime.recordUnavailable(AppVersionKit.AppAvailabilityEvent(kind: .function, declaration: "load", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: nil, max: nil, feature: #"Payment "Beta""#, failurePolicy: .skip))
                     return
                 }
             }
@@ -95,7 +112,12 @@ final class AppAvailableExpansionTests: XCTestCase {
 
                 nonisolated(unsafe) private var __macro_local_15appVersionCheckfMu_: Swift.Never? = {
                     guard AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), max: nil) else {
-                        Swift.preconditionFailure("Feature requires App version >= 1.11.0")
+                            AppVersionKit.AppVersionRuntime.unavailable(
+                                AppVersionKit.AppAvailabilityEvent(kind: .type, declaration: "Feature", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: .init(1, 11, 0), max: nil, failurePolicy: .assert),
+                                message: "Feature requires App version >= 1.11.0",
+                                file: "TestModule/test.swift",
+                                line: 1
+                            )
                     }
                     return nil
                 }()
@@ -126,6 +148,7 @@ final class AppAvailableExpansionTests: XCTestCase {
             """, expandedSource: """
             func load() {
                 guard AppVersionKit.AppVersionRuntime.isAvailable(min: .init(3, 2, 0), max: .init(4, 0, 0)) else {
+                    AppVersionKit.AppVersionRuntime.recordUnavailable(AppVersionKit.AppAvailabilityEvent(kind: .function, declaration: "load", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: .init(3, 2, 0), max: .init(4, 0, 0), failurePolicy: .skip))
                     return
                 }
                 defer {
@@ -149,10 +172,17 @@ final class AppAvailableExpansionTests: XCTestCase {
                 if AppVersionKit.AppVersionRuntime.isAvailable(min: .init(3, 2, 0), max: nil) {
                     try await fetch(value)
                 } else {
-                    Swift.preconditionFailure("load requires App version >= 3.2.0")
+                    AppVersionKit.AppVersionRuntime.unavailable(
+                        AppVersionKit.AppAvailabilityEvent(kind: .function, declaration: "load", sourceFile: "TestModule/test.swift", line: 1, column: 1, min: .init(3, 2, 0), max: nil, failurePolicy: .assert),
+                        message: "load requires App version >= 3.2.0",
+                        file: "TestModule/test.swift",
+                        line: 1
+                    )
                 }
             }
             """, macros: ["AppAvailable": AppAvailableMacro.self]
         )
     }
 }
+
+// swiftlint:enable line_length

@@ -4,7 +4,7 @@
 
 ## Swift Package Manager
 
-在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.4.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
+在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.5.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
 
 ```swift
 import AppVersionKit
@@ -24,6 +24,23 @@ let canPay = AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200)
 - 函数默认策略 `.assert` 在版本不满足时触发 `preconditionFailure`。`.skip` 只支持 Void 函数，可与系统 `@available` 共用。每个函数限一个函数体宏。
 - 类宏在实例存储属性初始化时执行检查，实参和部分初始化代码可能先执行。静态成员调用和已有实例的访问不会触发构造检查。`-Ounchecked` 构建不能依赖前置条件检查。
 - 测试可以用 `AppVersionRuntime.withProvider(_:operation:)` 在作用域内注入版本。实际签名及同步、异步用例见 [Runtime 测试](Tests/AppVersionRuntimeTests)。
+
+## 运行时不可用事件
+
+从 `0.5.0` 起，SDK 提供 `AppAvailabilityEvent` 和全局的 `configureAvailabilityEventHandler(_:)`。函数或类宏走到不可用分支时，SDK 才同步调用已安装的 handler。Bool 查询和 `isAppAvailable` 不会产生事件，SDK 默认不安装 handler，也不写日志、计数或发起网络请求。
+
+```swift
+AppVersionRuntime.configureAvailabilityEventHandler { event in
+    metrics.record(
+        declaration: event.declaration,
+        sourceFile: event.sourceFile,
+        line: event.line,
+        feature: event.feature
+    )
+}
+```
+
+事件包含函数或类型、宏声明所在的 `sourceFile`、行列、版本和 build 区间、Feature Flag 以及 `.skip` 或 `.assert` 策略。同名函数或类可用源位置区分。handler 在调用线程上执行，SDK 会在释放内部锁后调用它。每个通过单一 SPM 或 CocoaPods 分发链路链接进进程的 Runtime 共享一个 handler，宿主应在启动期配置一次；传入 `nil` 会停止接收事件。对于 `.assert` 和类构造失败，宏也会把相同的源位置传给 `preconditionFailure`。
 
 ## Feature Flag
 
@@ -114,9 +131,9 @@ swift test -Xswiftc -DAVK_ALTERNATE --filter ConsumerBehaviorTests
 在 Xcode 打开 [Demo](Demo/AppVersionDemo.xcodeproj) 可运行 iOS 示例。项目也包含 CocoaPods 的本地打包与模拟器消费测试，可以在 Apple Silicon Mac 上使用已验证的 Xcode 27.2、CocoaPods 1.17.0 运行。GitHub 发布的是源码快照。
 
 ```sh
-Scripts/package-pod.sh 0.4.0 build/pod
-python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.4.0.zip \
-  --version 0.4.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
+Scripts/package-pod.sh 0.5.0 build/pod
+python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.5.0.zip \
+  --version 0.5.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
 ```
 
 ## 版权
