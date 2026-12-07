@@ -20,6 +20,55 @@ final class AppAvailableExpansionTests: XCTestCase {
         )
     }
 
+    func testFeatureGateCanBeCombinedWithVersionAndBuild() {
+        assertMacroExpansion(
+            """
+            @AppAvailable(min: "1.11.0", minBuild: 1_200, max: "2.0.0", feature: "NewPayment")
+            func answer() -> Int { 42 }
+            """, expandedSource: """
+            func answer() -> Int {
+                if AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200, max: .init(2, 0, 0), feature: "NewPayment") {
+                    42
+                } else {
+                    Swift.preconditionFailure(#"answer requires App version >= 1.11.0 (build 1200), < 2.0.0, feature "NewPayment" enabled"#)
+                }
+            }
+            """, macros: ["AppAvailable": AppAvailableMacro.self]
+        )
+    }
+
+    func testFeatureOnlyClassCheckIsInstalledOnEachInstance() {
+        assertMacroExpansion(
+            """
+            @AppAvailableClass(feature: "NewPayment")
+            class Feature {}
+            """, expandedSource: """
+            class Feature {
+
+                nonisolated(unsafe) private var __macro_local_15appVersionCheckfMu_: Swift.Never? = {
+                    guard AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: "NewPayment") else {
+                        Swift.preconditionFailure(#"Feature requires feature "NewPayment" enabled"#)
+                    }
+                    return nil
+                }()
+            }
+            """, macros: ["AppAvailableClass": AppAvailableClassMacro.self]
+        )
+    }
+
+    func testFeatureLiteralWithQuotesUsesARawLiteralWhenNeeded() {
+        assertMacroExpansion(
+            "@AppAvailable(feature: \"Payment \\\"Beta\\\"\", onUnavailable: .skip)\nfunc load() {}",
+            expandedSource: """
+            func load() {
+                guard AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: #"Payment "Beta""#) else {
+                    return
+                }
+            }
+            """, macros: ["AppAvailable": AppAvailableMacro.self]
+        )
+    }
+
     func testClassCheckIsInstalledOnEachInstance() {
         assertMacroExpansion(
             """

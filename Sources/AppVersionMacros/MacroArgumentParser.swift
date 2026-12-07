@@ -7,6 +7,7 @@ struct AvailabilityArguments {
     var min: AppVersion?
     var minBuild: UInt?
     var max: AppVersion?
+    var feature: String?
     var skip = false
 
     init(_ attribute: AttributeSyntax) throws {
@@ -20,6 +21,7 @@ struct AvailabilityArguments {
             case "min": min = try Self.version(argument.expression)
             case "minBuild": minBuild = try Self.build(argument.expression)
             case "max": max = try Self.version(argument.expression)
+            case "feature": feature = try Self.feature(argument.expression)
             case "onUnavailable":
                 guard let member = argument.expression.as(MemberAccessExprSyntax.self),
                       ["assert", "skip"].contains(member.declName.baseName.text) else {
@@ -68,11 +70,29 @@ struct AvailabilityArguments {
         throw AvailabilityDiagnostic.error(expression, "build", "minBuild must be a nonnegative UInt literal")
     }
 
-    var availabilityCheck: ExprSyntax {
-        if let minBuild {
-            return "AppVersionKit.AppVersionRuntime.isAvailable(min: \(Self.bound(min)), minBuild: \(raw: minBuild), max: \(Self.bound(max)))"
+    private static func feature(_ expression: ExprSyntax) throws -> String? {
+        if expression.is(NilLiteralExprSyntax.self) { return nil }
+        guard let value = expression.as(StringLiteralExprSyntax.self)?.representedLiteralValue,
+              value.contains(where: { !$0.isWhitespace }) else {
+            throw AvailabilityDiagnostic.error(expression, "feature", "feature must be a nonempty string literal")
         }
-        return "AppVersionKit.AppVersionRuntime.isAvailable(min: \(Self.bound(min)), max: \(Self.bound(max)))"
+        return value
+    }
+
+    var hasRequirement: Bool { min != nil || max != nil || feature != nil }
+
+    var availabilityCheck: ExprSyntax {
+        let call = FunctionCallExprSyntax(callee: ExprSyntax("AppVersionKit.AppVersionRuntime.isAvailable")) {
+            LabeledExprSyntax(label: "min", expression: Self.bound(min))
+            if let minBuild {
+                LabeledExprSyntax(label: "minBuild", expression: IntegerLiteralExprSyntax(literal: .integerLiteral(String(minBuild))))
+            }
+            LabeledExprSyntax(label: "max", expression: Self.bound(max))
+            if let feature {
+                LabeledExprSyntax(label: "feature", expression: StringLiteralExprSyntax(content: feature))
+            }
+        }
+        return ExprSyntax(call)
     }
 
     private static func bound(_ version: AppVersion?) -> ExprSyntax {
@@ -80,8 +100,13 @@ struct AvailabilityArguments {
         return ".init(\(raw: version.major), \(raw: version.minor), \(raw: version.patch))"
     }
 
-    var requirements: String {
+    var requirementDescription: String {
         let buildSuffix = minBuild.map { " (build \($0))" } ?? ""
-        return [min.map { ">= \($0)\(buildSuffix)" }, max.map { "< \($0)" }].compactMap { $0 }.joined(separator: ", ")
+        let versions = [min.map { ">= \($0)\(buildSuffix)" }, max.map { "< \($0)" }]
+            .compactMap { $0 }
+            .joined(separator: ", ")
+        guard let feature else { return "App version \(versions)" }
+        guard !versions.isEmpty else { return "feature \"\(feature)\" enabled" }
+        return "App version \(versions), feature \"\(feature)\" enabled"
     }
 }

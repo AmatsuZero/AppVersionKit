@@ -65,7 +65,7 @@ def main():
             "-derivedDataPath", str(work / "derived"), "-resultBundlePath", str(result), "-quiet", cwd=demo, env=env)
         summary = json.loads(subprocess.check_output(
             ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result)]))
-        if summary["passedTests"] < 5 or summary["failedTests"] or summary["skippedTests"]:
+        if summary["passedTests"] < 6 or summary["failedTests"] or summary["skippedTests"]:
             raise SystemExit(f"Incomplete CocoaPods verification: {summary}")
         print(f"AppVersionKit {args.version}: {summary['passedTests']} CocoaPods tests passed", flush=True)
 

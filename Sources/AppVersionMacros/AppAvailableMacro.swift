@@ -30,8 +30,8 @@ public struct AppAvailableMacro: BodyMacro {
         if arguments.skip && !returnsVoid {
             throw AvailabilityDiagnostic.error(node, "skip", ".skip requires a Void-returning function")
         }
-        guard arguments.min != nil || arguments.max != nil else { return Array(body.statements) }
-        let message = "\(function.name.text) requires App version \(arguments.requirements)"
+        guard arguments.hasRequirement else { return Array(body.statements) }
+        let message = "\(function.name.text) requires \(arguments.requirementDescription)"
         let failure: CodeBlockItemSyntax = arguments.skip ? "return" : "Swift.preconditionFailure(\(literal: message))"
         let available = arguments.availabilityCheck
         // Keep single-expression return inference, including Never and if/switch

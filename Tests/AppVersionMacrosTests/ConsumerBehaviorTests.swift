@@ -2,6 +2,11 @@ import AppVersionKit
 import XCTest
 
 private struct Fixed: AppVersionProvider { let currentVersion: AppVersion }
+private struct FixedFeatureFlags: FeatureFlagProvider {
+    let enabled: Set<String>
+
+    func isEnabled(_ feature: String) -> Bool { enabled.contains(feature) }
+}
 private enum TestFailure: Error { case expected }
 
 @AppAvailable(min: "2.0.0")
@@ -13,6 +18,9 @@ private func asyncIdentity<T>(_ value: T, failing: Bool) async throws -> T {
     if failing { throw TestFailure.expected }
     return value
 }
+
+@AppAvailable(feature: "MacroFeature", onUnavailable: .skip)
+private func featureOnly(_ calls: inout Int) { calls += 1 }
 
 private class Features {
     @AppAvailable(min: "2.0.0", onUnavailable: .skip)
@@ -100,5 +108,18 @@ final class ConsumerBehaviorTests: XCTestCase {
             do { _ = try await identity(42, failing: true); XCTFail("expected error") }
             catch TestFailure.expected {}
         }
+    }
+
+    func testFeatureOnlySkipUsesTheScopedProvider() {
+        var calls = 0
+        AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: [])) {
+            featureOnly(&calls)
+        }
+        XCTAssertEqual(calls, 0)
+
+        AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: ["MacroFeature"])) {
+            featureOnly(&calls)
+        }
+        XCTAssertEqual(calls, 1)
     }
 }

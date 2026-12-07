@@ -40,9 +40,30 @@ private final class Record: Codable, Sendable {
     init(value: Int) { self.value = value }
 }
 
+private struct Flags: FeatureFlagProvider {
+    let enabled: Set<String>
+    func isEnabled(_ feature: String) -> Bool { enabled.contains(feature) }
+}
+
+@AppAvailableClass(feature: "Checkout")
+private final class Checkout {}
+
 @main enum Consumer {
     static func main() throws {
         switch CommandLine.arguments.last {
+        case "flags":
+            precondition(!AppVersionRuntime.isAvailable(feature: "Checkout"))
+            AppVersionRuntime.configureFeatureFlags(Flags(enabled: ["Checkout"]))
+            _ = Checkout()
+            AppVersionRuntime.withFeatureFlagProvider(Flags(enabled: [])) {
+                precondition(!AppVersionRuntime.isAvailable(feature: "Checkout"))
+            }
+            precondition(AppVersionRuntime.isAvailable(feature: "Checkout"))
+            AppVersionRuntime.configureFeatureFlags(Flags(enabled: []))
+            print(AppVersionRuntime.isAvailable(feature: "Checkout"))
+        case "closedFlagClass":
+            _ = Checkout()
+            print("created")
         case "build":
             var called = false
             markAvailable(&called)

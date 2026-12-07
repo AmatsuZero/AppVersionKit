@@ -58,7 +58,8 @@ cases = [("2.0.0", "assert", "42"), ("2.0.0", "skip", "[7]"),
          ("2.0.0", "implicit", "created"), ("1.9.9", "implicit", None),
          ("2.0.0", "inheritedInit", "created"), ("1.9.9", "inheritedInit", None),
          ("2.0.0", "secondInstance", "created twice"), ("1.9.9", "secondInstance", None),
-         ("2.0.0", "decode", "7"), ("1.9.9", "decode", None)]
+         ("2.0.0", "decode", "7"), ("1.9.9", "decode", None),
+         (None, "flags", "false"), (None, "closedFlagClass", None)]
 build_cases = [
     ("1.10.9", "9999", "build", "false"), ("1.11.0", "1199", "build", "false"),
     ("1.11.0", "1200", "build", "true"), ("1.11.0", "1200.1", "build", "true"),

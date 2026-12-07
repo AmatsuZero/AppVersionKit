@@ -27,6 +27,19 @@ final class AppAvailableDiagnosticTests: XCTestCase {
         }
     }
 
+    func testFeatureMustBeANonemptyLiteral() {
+        let prefix = "@AppAvailable(feature: "
+        for feature in ["featureName", "\"\"", "\"   \"", "\"\\(featureName)\""] {
+            diagnose(prefix + feature + ")", id: "feature", message: "feature must be a nonempty string literal", column: prefix.count + 1)
+        }
+        assertMacroExpansion(
+            "@AppAvailableClass(feature: \"\\t\")\nclass Feature {}",
+            expandedSource: "class Feature {}",
+            diagnostics: [.init(message: "feature must be a nonempty string literal", line: 1, column: 29)],
+            macros: ["AppAvailableClass": AppAvailableClassMacro.self]
+        )
+    }
+
     func testEmptyAndReversedIntervals() {
         for high in ["3.2.0", "2.9.9"] {
             diagnose("@AppAvailable(min: \"3.2.0\", max: \"\(high)\")", id: "range", message: "min version must be lower than max")

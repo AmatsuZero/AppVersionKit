@@ -11,8 +11,8 @@ public struct AppAvailableClassMacro: MemberMacro {
             throw AvailabilityDiagnostic.error(node, "class", "@AppAvailableClass requires a class declaration")
         }
         let arguments = try AvailabilityArguments(node)
-        guard arguments.min != nil || arguments.max != nil else { return [] }
-        let message = "\(type.name.text) requires App version \(arguments.requirements)"
+        guard arguments.hasRequirement else { return [] }
+        let message = "\(type.name.text) requires \(arguments.requirementDescription)"
         let name = context.makeUniqueName("appVersionCheck")
         // Never? can only contain nil. Swift synthesizes Codable without adding a payload key.
         // The compiler-generated name is private; decoding may initialize it, and no code mutates it afterward.

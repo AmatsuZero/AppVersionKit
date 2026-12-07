@@ -9,3 +9,8 @@ public func callGatedFeature(_ called: inout Bool) {
 public final class GatedClass {
     public init() {}
 }
+
+@AppAvailable(min: "2.5.0", minBuild: 1, feature: "Checkout", onUnavailable: .skip)
+public func callFlaggedFeature(_ called: inout Bool) {
+    called = true
+}
