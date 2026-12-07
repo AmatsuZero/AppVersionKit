@@ -4,7 +4,7 @@
 
 ## Swift Package Manager
 
-在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.3.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
+在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.4.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
 
 ```swift
 import AppVersionKit
@@ -50,6 +50,60 @@ let canShowPayment = AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuil
 
 宿主可以重新安装线程安全的 Provider；进行中的查询可以使用之前的 Provider。SDK 本身不发网络请求。测试可用同步或异步的 `AppVersionRuntime.withFeatureFlagProvider(_:operation:)` 临时覆盖开关，退出作用域后恢复；版本 Provider 可独立覆盖。
 
+## 在构建时检查调用点
+
+给类标记 `@AppAvailableClass` 后，调用方可用 `Type.isAppAvailable` 查询同一条规则。属性会查询当前 Provider；在构造失败时，SDK 仍会执行原有的运行时保护。
+
+```swift
+@AppAvailableClass(min: "1.15.0")
+final class PaymentSession {}
+
+func startPayment() {
+    guard PaymentSession.isAppAvailable else { return }
+    _ = PaymentSession()
+}
+```
+
+`app-availability-check` 是在构建机执行的可选工具。将 App target 的 Swift 源文件列表、实际营销版本和 build 传给它。CocoaPods 版随包提供 `Plugins/app-availability-check`。SwiftPM 消费方可在 SDK checkout 中执行同名产品。
+
+```sh
+swift run app-availability-check --version 1.11.0 --build 3 --file-list app-sources.txt
+```
+
+清单每行一个 Swift 文件路径，也可直接传入源文件。SDK 默认对未保护的调用报 `error`。函数和类都可以在声明处选择 `severity: .warning` 或 `.error`。
+
+```swift
+@AppAvailable(min: "1.15.0", onUnavailable: .skip, severity: .warning)
+func showPreview() {}
+
+@AppAvailableClass(min: "1.15.0", severity: .error)
+final class PaymentSession {}
+```
+
+宏上显式指定的级别优先。宿主可通过 `--severity warning` 或 `--severity error` 调整未写 `severity` 的声明。一次扫描会输出全部诊断，只要出现一个 error 就返回 1；仅有 warning 或无诊断时返回 0，输入错误返回 2。`severity` 控制构建提示，运行时仍由函数的 `onUnavailable` 或类的构造检查处理。版本和 build 满足后，纯版本限制的诊断会消失；动态 Feature Flag 仍需运行时检查。
+
+在 Xcode 的 App target 中，可在 Compile Sources 后添加 Run Script。下面的 CocoaPods 示例直接使用 SDK 默认值。需要按构建配置调整时，再添加自定义设置 `APP_AVAILABILITY_SEVERITY`：
+
+```sh
+set -eu
+for arch in $ARCHS; do
+    sources="$OBJECT_FILE_DIR_normal/$arch/$PRODUCT_MODULE_NAME.SwiftFileList"
+    if [ -s "$sources" ]; then
+        set -- --file-list "$sources" --version "$MARKETING_VERSION" --build "$CURRENT_PROJECT_VERSION"
+        if [ -n "${APP_AVAILABILITY_SEVERITY:-}" ]; then
+            set -- "$@" --severity "$APP_AVAILABILITY_SEVERITY"
+        fi
+        exec "$PODS_ROOT/AppVersionKit/Plugins/app-availability-check" "$@"
+    fi
+done
+echo "error: AppVersionKit could not find the Swift source list for $TARGET_NAME" >&2
+exit 2
+```
+
+检查一次处理一个 target 的 Swift 源文件。它识别直接构造、可按名称和参数标签定位的直接调用，以及调用位置所在分支的简单 `if` 和 `guard`。给包装方法标上覆盖被调用方要求的 `@AppAvailable`，会把提示移到包装方法的未保护调用点。
+
+这项预览只做语法分析。重载、类型别名、工厂、通过变量或协议派发、跨模块调用和复杂条件都可能超出识别范围；条件编译分支也可能出现在扫描结果中。编译通过后，实际执行仍遵循宏原有的运行时策略。
+
 ## 验证
 
 ```sh
@@ -60,9 +114,9 @@ swift test -Xswiftc -DAVK_ALTERNATE --filter ConsumerBehaviorTests
 在 Xcode 打开 [Demo](Demo/AppVersionDemo.xcodeproj) 可运行 iOS 示例。项目也包含 CocoaPods 的本地打包与模拟器消费测试，可以在 Apple Silicon Mac 上使用已验证的 Xcode 27.2、CocoaPods 1.17.0 运行。GitHub 发布的是源码快照。
 
 ```sh
-Scripts/package-pod.sh 0.3.0 build/pod
-python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.3.0.zip \
-  --version 0.3.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
+Scripts/package-pod.sh 0.4.0 build/pod
+python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.4.0.zip \
+  --version 0.4.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
 ```
 
 ## 版权

@@ -22,12 +22,18 @@ struct AvailabilityArguments {
             case "minBuild": minBuild = try Self.build(argument.expression)
             case "max": max = try Self.version(argument.expression)
             case "feature": feature = try Self.feature(argument.expression)
+            case "severity":
+                guard let member = argument.expression.as(MemberAccessExprSyntax.self),
+                      AppAvailabilityDiagnosticSeverity(rawValue: member.declName.baseName.text) != nil,
+                      member.base.map({ Self.isEnumType($0, name: "AppAvailabilityDiagnosticSeverity", module: "AppVersionModel") }) ?? true else {
+                    throw AvailabilityDiagnostic.error(argument.expression, "severity", "Expected .warning or .error")
+                }
             case "onUnavailable":
                 guard let member = argument.expression.as(MemberAccessExprSyntax.self),
                       ["assert", "skip"].contains(member.declName.baseName.text) else {
                     throw AvailabilityDiagnostic.error(argument.expression, "policy", "Expected .assert or .skip")
                 }
-                if let base = member.base, !Self.isPolicyType(base) {
+                if let base = member.base, !Self.isEnumType(base, name: "AppAvailabilityFailurePolicy", module: "AppVersionRuntime") {
                     throw AvailabilityDiagnostic.error(base, "policy", "Expected .assert or .skip")
                 }
                 skip = member.declName.baseName.text == "skip"
@@ -42,13 +48,13 @@ struct AvailabilityArguments {
         }
     }
 
-    private static func isPolicyType(_ base: ExprSyntax) -> Bool {
+    private static func isEnumType(_ base: ExprSyntax, name: String, module: String) -> Bool {
         if let type = base.as(DeclReferenceExprSyntax.self) {
-            return type.baseName.text == "AppAvailabilityFailurePolicy"
+            return type.baseName.text == name
         }
-        guard let qualified = base.as(MemberAccessExprSyntax.self) else { return false }
-        return qualified.base?.as(DeclReferenceExprSyntax.self)?.baseName.text == "AppVersionKit"
-            && qualified.declName.baseName.text == "AppAvailabilityFailurePolicy"
+        guard let qualified = base.as(MemberAccessExprSyntax.self),
+              let namespace = qualified.base?.as(DeclReferenceExprSyntax.self)?.baseName.text else { return false }
+        return [module, "AppVersionKit"].contains(namespace) && qualified.declName.baseName.text == name
     }
 
     private static func version(_ expression: ExprSyntax) throws -> AppVersion? {

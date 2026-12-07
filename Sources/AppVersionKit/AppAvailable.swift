@@ -1,4 +1,5 @@
 #if !COCOAPODS
+    import AppVersionModel
     import AppVersionRuntime
 #endif
 
@@ -8,11 +9,12 @@ public macro AppAvailable(
     min: String? = nil, minBuild: UInt? = nil, max: String? = nil,
     feature: String? = nil,
     onUnavailable: AppAvailabilityFailurePolicy = .assert,
+    severity: AppAvailabilityDiagnosticSeverity = .error
 ) = #externalMacro(module: "AppVersionMacros", type: "AppAvailableMacro")
 
-/// Traps during normal Swift initialization of an instance outside the given version range.
+/// Exposes isAppAvailable and traps on construction outside the class requirements.
 @attached(member, names: arbitrary)
 public macro AppAvailableClass(
     min: String? = nil, minBuild: UInt? = nil, max: String? = nil,
-    feature: String? = nil
+    feature: String? = nil, severity: AppAvailabilityDiagnosticSeverity = .error
 ) = #externalMacro(module: "AppVersionMacros", type: "AppAvailableClassMacro")

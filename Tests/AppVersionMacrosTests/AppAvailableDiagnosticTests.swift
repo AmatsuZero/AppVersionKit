@@ -27,6 +27,13 @@ final class AppAvailableDiagnosticTests: XCTestCase {
         }
     }
 
+    func testSeverityRequiresALiteralEnumCase() {
+        let prefix = "@AppAvailable(severity: "
+        for argument in ["choice", ".fatal", "Other.warning"] {
+            diagnose(prefix + argument + ")", id: "severity", message: "Expected .warning or .error", column: prefix.count + 1)
+        }
+    }
+
     func testFeatureMustBeANonemptyLiteral() {
         let prefix = "@AppAvailable(feature: "
         for feature in ["featureName", "\"\"", "\"   \"", "\"\\(featureName)\""] {

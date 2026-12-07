@@ -19,6 +19,7 @@
   "source_files": "Sources/**/*.swift",
   "preserve_paths": [
     "Plugins/AppVersionMacros",
+    "Plugins/app-availability-check",
     "ThirdPartyNotices/swift-syntax-LICENSE.txt"
   ],
   "pod_target_xcconfig": {

@@ -45,6 +45,14 @@ final class AppAvailableExpansionTests: XCTestCase {
             """, expandedSource: """
             class Feature {
 
+                nonisolated static func _appVersionKitAllows(_ base: Feature.Type) -> Swift.Bool {
+                    Feature.isAppAvailable
+                }
+
+                @_nonoverride @nonobjc nonisolated static var isAppAvailable: Swift.Bool {
+                    AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: "NewPayment")
+                }
+
                 nonisolated(unsafe) private var __macro_local_15appVersionCheckfMu_: Swift.Never? = {
                     guard AppVersionKit.AppVersionRuntime.isAvailable(min: nil, max: nil, feature: "NewPayment") else {
                         Swift.preconditionFailure(#"Feature requires feature "NewPayment" enabled"#)
@@ -76,6 +84,14 @@ final class AppAvailableExpansionTests: XCTestCase {
             class Feature {}
             """, expandedSource: """
             class Feature {
+
+                nonisolated static func _appVersionKitAllows(_ base: Feature.Type) -> Swift.Bool {
+                    Feature.isAppAvailable
+                }
+
+                @_nonoverride @nonobjc nonisolated static var isAppAvailable: Swift.Bool {
+                    AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), max: nil)
+                }
 
                 nonisolated(unsafe) private var __macro_local_15appVersionCheckfMu_: Swift.Never? = {
                     guard AppVersionKit.AppVersionRuntime.isAvailable(min: .init(1, 11, 0), max: nil) else {

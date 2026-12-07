@@ -18,6 +18,7 @@ final class PodConsumerTests: XCTestCase {
     }
 
     func testClassMacroInsideBusinessPod() {
+        XCTAssertTrue(GatedClass.isAppAvailable)
         _ = GatedClass()
     }
 

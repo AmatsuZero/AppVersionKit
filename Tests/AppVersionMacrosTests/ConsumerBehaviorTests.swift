@@ -19,7 +19,7 @@ private func asyncIdentity<T>(_ value: T, failing: Bool) async throws -> T {
     return value
 }
 
-@AppAvailable(feature: "MacroFeature", onUnavailable: .skip)
+@AppAvailable(feature: "MacroFeature", onUnavailable: .skip, severity: .error)
 private func featureOnly(_ calls: inout Int) { calls += 1 }
 
 private class Features {
@@ -77,7 +77,34 @@ private class Features {
     func empty() -> () {}
 }
 
+@AppAvailableClass(max: "3.0.0")
+private class GatedBase: NSObject {}
+
+private class InheritingGate: GatedBase {}
+
+@AppAvailableClass(min: "2.0.0", severity: .warning)
+private final class GatedChild: InheritingGate {}
+
 final class ConsumerBehaviorTests: XCTestCase {
+    func testClassQueryIncludesInheritedRestrictionsBeforeConstruction() {
+        for (version, expected) in [(1, false), (2, true), (3, false)] {
+            AppVersionRuntime.withProvider(Fixed(currentVersion: .init(UInt(version), 0, 0))) {
+                XCTAssertEqual(GatedChild.isAppAvailable, expected)
+                XCTAssertEqual(InheritingGate.isAppAvailable, version < 3)
+                if GatedChild.isAppAvailable { _ = GatedChild() }
+            }
+        }
+    }
+
+    func testLocalClassQueryUsesTheCurrentFeatureProvider() {
+        @AppAvailableClass(feature: "Pay") final class Session {}
+        for enabled in [false, true] {
+            AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: enabled ? ["Pay"] : [])) {
+                XCTAssertEqual(Session.isAppAvailable, enabled)
+            }
+        }
+    }
+
     func testMatchingAndSkippedCalls() {
         let features = Features()
         var trace: [Int] = []

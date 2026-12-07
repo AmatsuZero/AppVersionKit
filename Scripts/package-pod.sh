@@ -30,8 +30,11 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$root"
-swift build --force-resolved-versions -c release --product AppVersionKit
-plugin="$(swift build --force-resolved-versions -c release --show-bin-path)/AppVersionMacros"
+swift build --force-resolved-versions -c release
+bin_dir="$(swift build --force-resolved-versions -c release --show-bin-path)"
+plugin="$bin_dir/AppVersionMacros"
+checker="$bin_dir/app-availability-check"
+[[ -x "$checker" ]] || fail "availability checker executable is missing: $checker"
 [[ -x "$plugin" ]] || fail "macro plugin executable is missing: $plugin"
 
 plugin_arches="$(lipo -archs "$plugin")"
@@ -44,7 +47,8 @@ for source_dir in AppVersionKit AppVersionModel AppVersionRuntime; do
   cp -R "Sources/$source_dir" "$stage/Sources/$source_dir"
 done
 cp "$plugin" "$stage/Plugins/AppVersionMacros"
-chmod +x "$stage/Plugins/AppVersionMacros"
+cp "$checker" "$stage/Plugins/app-availability-check"
+chmod +x "$stage/Plugins/AppVersionMacros" "$stage/Plugins/app-availability-check"
 cp "$swift_syntax_license" "$stage/ThirdPartyNotices/swift-syntax-LICENSE.txt"
 
 rm -f "$archive" "$checksum"

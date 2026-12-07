@@ -11,18 +11,49 @@ public struct AppAvailableClassMacro: MemberMacro {
             throw AvailabilityDiagnostic.error(node, "class", "@AppAvailableClass requires a class declaration")
         }
         let arguments = try AvailabilityArguments(node)
-        guard arguments.hasRequirement else { return [] }
+        let access: String
+        if type.modifiers.contains(where: { ["open", "public"].contains($0.name.text) }) { access = "public " }
+        else if type.modifiers.contains(where: { $0.name.text == "package" }) { access = "package " }
+        else { access = "" }
+
+        let nameOfClass = type.name.trimmed
+        let own: ExprSyntax = arguments.hasRequirement ? arguments.availabilityCheck : "true"
+        var predicate = own
+        var members: [DeclSyntax] = []
+        if var base = type.inheritanceClause?.inheritedTypes.first?.type {
+            // The first inherited type can also be a protocol, e.g. @unchecked Sendable.
+            if let attributed = base.as(AttributedTypeSyntax.self) { base = attributed.baseType }
+            predicate = "_appVersionKitAllows(\(base.trimmed).self) && \(own)"
+            members.append("""
+                private nonisolated static func _appVersionKitAllows<T>(_ base: T.Type, fallback: \(nameOfClass).Type = \(nameOfClass).self) -> Swift.Bool { true }
+                """)
+        }
+        if !type.modifiers.contains(where: { $0.name.text == "final" }) {
+            // A gated superclass supplies the more specific overload; plain bases use the fallback.
+            members.append("""
+                \(raw: access)nonisolated static func _appVersionKitAllows(_ base: \(nameOfClass).Type) -> Swift.Bool {
+                    \(nameOfClass).isAppAvailable
+                }
+                """)
+        }
+        members.append("""
+            @_nonoverride @nonobjc \(raw: access)nonisolated static var isAppAvailable: Swift.Bool {
+                \(predicate)
+            }
+            """)
+        guard arguments.hasRequirement else { return members }
         let message = "\(type.name.text) requires \(arguments.requirementDescription)"
         let name = context.makeUniqueName("appVersionCheck")
         // Never? can only contain nil. Swift synthesizes Codable without adding a payload key.
         // The compiler-generated name is private; decoding may initialize it, and no code mutates it afterward.
-        return ["""
+        members.append("""
             nonisolated(unsafe) private var \(name): Swift.Never? = {
                 guard \(arguments.availabilityCheck) else {
                     Swift.preconditionFailure(\(literal: message))
                 }
                 return nil
             }()
-            """]
+            """)
+        return members
     }
 }

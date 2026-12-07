@@ -35,6 +35,21 @@ def local_specs(work, archive, spec_file, stack):
     return repo.as_uri()
 
 
+def check_installed_checker(demo):
+    checker = demo / "Pods/AppVersionKit/Plugins/app-availability-check"
+    source = "AppVersionDemo/DemoFeatures.swift"
+    args = [str(checker), "--build", "1", source]
+    for options, feature_b_level, expected_code in [
+        ([], "error", 1),
+        (["--severity", "warning"], "warning", 0),
+    ]:
+        below_min = subprocess.run([*args, *options, "--version", "1.9.9"], cwd=demo, capture_output=True, text=True)
+        if (below_min.returncode != expected_code or ": warning: featureA() requires" not in below_min.stdout
+                or f": {feature_b_level}: featureB() requires" not in below_min.stdout):
+            raise SystemExit(f"Unexpected checker result ({below_min.returncode}): {below_min.stdout}{below_min.stderr}")
+    run(*args, "--version", "2.5.0", cwd=demo)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -60,6 +75,7 @@ def main():
                    CP_CACHE_DIR=str(work / "cache"), COCOAPODS_DISABLE_STATS="true")
         run("ruby", "configure.rb", cwd=demo, env=env)
         run("pod", "install", cwd=demo, env=env)
+        check_installed_checker(demo)
         run("xcodebuild", "test", "-workspace", "AppVersionDemo.xcworkspace", "-scheme", "AppVersionDemo",
             "-destination", f"platform=iOS Simulator,id={args.simulator}", "-parallel-testing-enabled", "NO",
             "-derivedDataPath", str(work / "derived"), "-resultBundlePath", str(result), "-quiet", cwd=demo, env=env)

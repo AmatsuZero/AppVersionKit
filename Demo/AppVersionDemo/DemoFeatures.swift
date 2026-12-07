@@ -21,7 +21,7 @@ private struct FixedVersion: AppVersionProvider { let currentVersion: AppVersion
 enum DemoFeatures {
     static var installedVersion: String { AppVersionRuntime.current.description }
 
-    @AppAvailable(min: "2.0.0", onUnavailable: .skip)
+    @AppAvailable(min: "2.0.0", onUnavailable: .skip, severity: .warning)
     private static func featureA(_ executed: inout [String]) {
         executed.append("Feature A")
     }
