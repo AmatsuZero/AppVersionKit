@@ -61,4 +61,20 @@ final class FeatureFlagTests: XCTestCase {
         }
         XCTAssertFalse(AppVersionRuntime.isAvailable(feature: "outer"))
     }
+
+    func testStringBoundsWithFeatureFlags() {
+        let flags = Reads()
+        AppVersionRuntime.withProvider(Version()) {
+            AppVersionRuntime.withFeatureFlagProvider(flags) {
+                XCTAssertFalse(AppVersionRuntime.isAvailable(min: "bad", feature: "checkout"))
+                XCTAssertFalse(AppVersionRuntime.isAvailable(max: "2.0.0", feature: "checkout"))
+                XCTAssertFalse(AppVersionRuntime.isAvailable(min: "2.0.0", minBuild: 11, feature: "checkout"))
+                XCTAssertEqual(flags.queried, [])
+                XCTAssertTrue(AppVersionRuntime.isAvailable(min: "2.0.0", minBuild: 10, feature: "checkout"))
+                XCTAssertTrue(AppVersionRuntime.isAvailable(max: "2.0.1", feature: "checkout"))
+                XCTAssertFalse(AppVersionRuntime.isAvailable(min: "2.0.0", feature: "missing"))
+                XCTAssertEqual(flags.queried, ["checkout", "checkout", "missing"])
+            }
+        }
+    }
 }

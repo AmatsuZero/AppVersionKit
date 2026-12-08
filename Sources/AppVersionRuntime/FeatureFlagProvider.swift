@@ -51,6 +51,14 @@ extension AppVersionRuntime {
         isAvailable(min: min, minBuild: minBuild, max: max) && isFeatureEnabled(feature)
     }
 
+    public static func isAvailable(min: String, minBuild: UInt? = nil, max: String? = nil, feature: String) -> Bool {
+        isAvailable(min: min, minBuild: minBuild, max: max) && isFeatureEnabled(feature)
+    }
+
+    public static func isAvailable(max: String, feature: String) -> Bool {
+        isAvailable(max: max) && isFeatureEnabled(feature)
+    }
+
     private static func isFeatureEnabled(_ feature: String) -> Bool {
         guard feature.contains(where: { !$0.isWhitespace }) else { return false }
         return (scopedFlags ?? flags.current())?.isEnabled(feature) ?? false

@@ -101,9 +101,9 @@ private struct Requirement: Hashable {
 
     var runtimeQuery: String {
         var arguments: [String] = []
-        if let min { arguments.append("min: .init(\(min.major), \(min.minor), \(min.patch))") }
+        if let min { arguments.append("min: \"\(min)\"") }
         if let minBuild { arguments.append("minBuild: \(minBuild)") }
-        if let max { arguments.append("max: .init(\(max.major), \(max.minor), \(max.patch))") }
+        if let max { arguments.append("max: \"\(max)\"") }
         if let feature { arguments.append("feature: \(String(reflecting: feature))") }
         return "AppVersionRuntime.isAvailable(\(arguments.joined(separator: ", ")))"
     }
@@ -517,6 +517,7 @@ private func protection(in expression: ExprSyntax, owner: String?) -> Protection
             guard let value = appVersionExpression(argument.expression) else { return nil }
             min = value
         case "minBuild":
+            if argument.expression.is(NilLiteralExprSyntax.self) { continue }
             guard let value = uintLiteral(argument.expression) else { return nil }
             minBuild = value
         case "max":
@@ -570,6 +571,7 @@ private func uintLiteral(_ expression: ExprSyntax) -> UInt? {
 }
 
 private func appVersionExpression(_ expression: ExprSyntax) -> AppVersion? {
+    if expression.is(StringLiteralExprSyntax.self) { return versionLiteral(expression) }
     guard let call = expression.as(FunctionCallExprSyntax.self),
           [".init", "AppVersion", "AppVersion.init", "AppVersionKit.AppVersion", "AppVersionKit.AppVersion.init"].contains(call.calledExpression.trimmedDescription),
           call.arguments.count == 3 else { return nil }

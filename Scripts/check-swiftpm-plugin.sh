@@ -87,4 +87,17 @@ if swift build --package-path "$scratch" -j 6 >"$scratch/source.log" 2>&1; then
 fi
 grep -q 'error: requiresThree() requires App version' "$scratch/source.log" || { cat "$scratch/source.log" >&2; exit 1; }
 
+cat > "$scratch/Sources/Consumer/main.swift" <<'EOF'
+import AppVersionKit
+
+@AppAvailable(min: "2.0.0", minBuild: 2, max: "3.0.0")
+func requiresTwo() {}
+
+if AppVersionRuntime.isAvailable(min: "2.0.0", minBuild: 2, max: "3.0.0") {
+    requiresTwo()
+}
+EOF
+echo '{"version":"1.0.0","build":"1"}' > "$scratch/AppVersionKit.json"
+swift build --package-path "$scratch" -j 6 >"$scratch/string-guard.log" 2>&1 || { cat "$scratch/string-guard.log" >&2; exit 1; }
+
 echo "PASS SwiftPM AppVersionKit availability plugin"

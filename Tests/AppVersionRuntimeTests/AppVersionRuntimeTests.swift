@@ -90,6 +90,34 @@ final class AppVersionRuntimeTests: XCTestCase {
         }
     }
 
+    func testStringBoundsUseTheSameVersionAndBuildRules() {
+        let minimum = "3.2.0"
+        let maximum = "4.0.0"
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(3, 2, 0), currentBuild: .init(1200))) {
+            XCTAssertTrue(AppVersionRuntime.isAvailable(min: minimum, max: maximum))
+            XCTAssertTrue(AppVersionRuntime.isAvailable(max: maximum))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(max: minimum))
+            XCTAssertTrue(AppVersionRuntime.isAvailable(min: minimum, minBuild: 1200, max: maximum))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: minimum, minBuild: 1201, max: maximum))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: maximum, max: minimum))
+        }
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(3, 2, 1))) {
+            XCTAssertTrue(AppVersionRuntime.isAvailable(min: minimum, minBuild: 1200))
+        }
+    }
+
+    func testMalformedStringBoundsFailBeforeReadingTheProvider() {
+        let provider = Counter()
+        AppVersionRuntime.withProvider(provider) {
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: "3.2"))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(max: "4..0"))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: "3.2.0", minBuild: 1, max: "bad"))
+            XCTAssertFalse(AppVersionRuntime.isAvailable(min: "99999999999999999999999.0.0"))
+            XCTAssertEqual(provider.reads, 0)
+            XCTAssertEqual(provider.buildReads, 0)
+        }
+    }
+
     func testMinimumBuildQueries() {
         let minimum = AppVersion(1, 11, 0)
         let maximum = AppVersion(1, 12, 0)

@@ -4,7 +4,7 @@
 
 ## Swift Package Manager
 
-在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.8.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
+在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.9.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
 
 ```swift
 import AppVersionKit
@@ -17,10 +17,11 @@ func showPayment() {
 @AppAvailableClass(min: "1.11.0", minBuild: 1200)
 final class PaymentSession {}
 
-let canPay = AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200)
+let canPay = AppVersionRuntime.isAvailable(min: "1.11.0", minBuild: 1200)
 ```
 
 - 营销版本使用三段十进制数字，区间为 `min <= current < max`。上例中，`1.11.0 (1199)` 不满足，`1.11.0 (1200)` 和 `1.11.1 (1)` 均满足。
+- 版本边界可直接传入三段式字符串，例如 `AppVersionRuntime.isAvailable(min: "1.11.0", max: "2.0.0")`。字符串版本可与 `minBuild`、`feature` 组合，格式无效时返回 `false`。原有 `AppVersion` 参数仍可用，构建期检查器也能识别字符串字面量写法。
 - 函数默认策略 `.assert` 在版本不满足时触发 `preconditionFailure`。`.skip` 只支持 Void 函数，可与系统 `@available` 共用。每个函数限一个函数体宏。
 - 类宏在实例存储属性初始化时执行检查，实参和部分初始化代码可能先执行。类体内直接声明的静态方法和类方法也默认执行检查。已有实例的访问不会触发构造检查。`-Ounchecked` 构建不能依赖前置条件检查。
 - 测试可以用 `AppVersionRuntime.withProvider(_:operation:)` 在作用域内注入版本。实际签名及同步、异步用例见 [Runtime 测试](Tests/AppVersionRuntimeTests)。
@@ -126,7 +127,7 @@ final class PaymentSession {}
 
 ### 纯 SwiftPM 消费包
 
-将以下插件声明加到需要检查的 target，包依赖可锁至 0.8.0。
+将以下插件声明加到需要检查的 target，包依赖可锁至 0.9.0。
 
 ```swift
 .executableTarget(
@@ -148,7 +149,7 @@ GitHub 提供 SDK 源码及本地打包脚本。已有私有 Specs 源的项目�
 
 ```ruby
 # Gemfile
-gem 'cocoapods-appversionkit', git: 'https://github.com/AmatsuZero/AppVersionKit.git', tag: '0.8.0'
+gem 'cocoapods-appversionkit', git: 'https://github.com/AmatsuZero/AppVersionKit.git', tag: '0.9.0'
 ```
 
 ```ruby
@@ -156,7 +157,7 @@ gem 'cocoapods-appversionkit', git: 'https://github.com/AmatsuZero/AppVersionKit
 plugin 'cocoapods-appversionkit'
 
 target 'MyApp' do
-  pod 'AppVersionKit', '0.8.0'
+  pod 'AppVersionKit', '0.9.0'
 end
 ```
 
@@ -176,9 +177,9 @@ swift test -Xswiftc -DAVK_ALTERNATE --filter ConsumerBehaviorTests
 在 Xcode 打开 [Demo](Demo/AppVersionDemo.xcodeproj) 可运行 iOS 示例。项目也包含 CocoaPods 的本地打包与模拟器消费测试，可以在 Apple Silicon Mac 上使用已验证的 Xcode 27.2、CocoaPods 1.17.0 运行。GitHub 发布的是源码快照。
 
 ```sh
-Scripts/package-pod.sh 0.8.0 build/pod
-python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.8.0.zip \
-  --version 0.8.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
+Scripts/package-pod.sh 0.9.0 build/pod
+python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.9.0.zip \
+  --version 0.9.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
 ```
 
 ## 版权

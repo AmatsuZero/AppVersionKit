@@ -122,6 +122,37 @@ final class AppAvailabilityCheckCoreTests: XCTestCase {
         ).isEmpty)
     }
 
+    func testStringLiteralAvailabilityGuardCoversVersionBuildAndFeatureBounds() {
+        let source = """
+        @AppAvailable(min: "1.15.0", minBuild: 1200, max: "2.0.0", feature: "checkout")
+        func next() {}
+
+        func start() {
+            guard AppVersionRuntime.isAvailable(min: "1.15.0", minBuild: 1200, max: "2.0.0", feature: "checkout") else { return }
+            next()
+        }
+        """
+        XCTAssertTrue(check(source, version: .init(1, 14, 9)).isEmpty)
+        for bound in ["bad", "1.14.0"] {
+            let weakerGuard = source.replacingOccurrences(of: "isAvailable(min: \"1.15.0\"", with: "isAvailable(min: \"\(bound)\"")
+            XCTAssertEqual(check(weakerGuard, version: .init(1, 14, 9)).count, 1)
+        }
+    }
+
+    func testStringLiteralWithExplicitNilBuildProtectsAVersionOnlyCall() {
+        XCTAssertTrue(check(
+            """
+            @AppAvailable(min: "1.15.0")
+            func next() {}
+
+            func start() {
+                if AppVersionRuntime.isAvailable(min: "1.15.0", minBuild: nil) { next() }
+            }
+            """,
+            version: .init(1, 14, 9)
+        ).isEmpty)
+    }
+
     func testDoesNotTreatAnIfElsePathAsProtected() {
         let findings = check(
             """
