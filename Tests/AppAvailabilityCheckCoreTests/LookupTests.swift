@@ -113,4 +113,190 @@ final class LookupTests: XCTestCase {
         }
         """).count, 1)
     }
+
+    func testClassOptInChecksDirectStaticAndClassMethods() {
+        let findings = checkAvailability(sources: [.init(path: "Static.swift", contents: """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        class Session {
+            static func begin() {}
+            class func finish() {}
+            func instanceOnly() {}
+        }
+        func entry(_ session: Session) {
+            Session.begin()
+            Session.finish()
+            session.instanceOnly()
+        }
+        """)], version: .init(1, 14, 9), build: nil)
+
+        XCTAssertEqual(findings.map(\.line), [8, 9])
+        XCTAssertTrue(findings.allSatisfy { $0.message.contains("Session.isAppAvailable") })
+    }
+
+    func testClassStaticMethodGuardAndStaticMethodBodyAreProtected() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class Session {
+            static func outer() { inner() }
+            static func inner() {}
+        }
+        func entry() {
+            guard Session.isAppAvailable else { return }
+            Session.outer()
+        }
+        """
+        XCTAssertTrue(messages(source, at: .init(1, 14, 9)).isEmpty)
+    }
+
+    func testClassStaticMethodsResolveSelfQualifiedCallsInsideTheProtectedType() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class Session {
+            static func outer() { Self.inner() }
+            static func inner() {}
+        }
+        """
+        XCTAssertTrue(messages(source, at: .init(1, 14, 9)).isEmpty)
+    }
+
+    func testEscapingStaticCallNeedsItsOwnFeatureGuard() {
+        let source = """
+        @AppAvailableClass(feature: "Pay", checkStaticMethods: true)
+        final class Session {
+            static func start() {}
+            static func deferred() -> () -> Void { { start() } }
+        }
+        extension Session {
+            static func wrapped() { if Self.isAppAvailable { Self.start() } }
+        }
+        """
+        let findings = checkAvailability(sources: [.init(path: "Deferred.swift", contents: source)], version: .init(1, 15, 0), build: nil)
+        XCTAssertEqual(findings.map(\.line), [4])
+    }
+
+    func testClassStaticMethodsIncludeBaseClassRequirements() {
+        let findings = checkAvailability(sources: [.init(path: "StaticBase.swift", contents: """
+        @AppAvailableClass(min: "1.15.0") class Base {}
+        @AppAvailableClass(min: "1.0.0", checkStaticMethods: true) final class Child: Base {
+            static func begin() {}
+        }
+        func entry() { Child.begin() }
+        """)], version: .init(1, 14, 9), build: nil)
+
+        XCTAssertEqual(findings.count, 1)
+        XCTAssertTrue(findings[0].message.contains("1.15.0"))
+        XCTAssertTrue(findings[0].message.contains("Child.isAppAvailable"))
+    }
+
+    func testClassStaticMethodsInsideConditionalCompilationAreChecked() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class Session {
+            #if os(macOS)
+            static func desktop() {}
+            #else
+            static func mobile() {}
+            #endif
+        }
+        func entry() { Session.desktop(); Session.mobile() }
+        """
+        let findings = checkAvailability(
+            sources: [.init(path: "StaticIfConfig.swift", contents: source)], version: .init(1, 14, 9), build: nil
+        )
+        XCTAssertEqual(findings.count, 2)
+    }
+
+    func testExplicitStaticMethodRequirementIsAdditionalToTheClassRule() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class Session {
+            @AppAvailable(min: "1.16.0") static func begin() {}
+        }
+        func entry() { Session.begin() }
+        """
+        let classUnavailable = checkAvailability(
+            sources: [.init(path: "StaticExplicit.swift", contents: source)], version: .init(1, 14, 9), build: nil
+        )
+        XCTAssertEqual(classUnavailable.count, 1)
+        XCTAssertTrue(classUnavailable[0].message.contains("Session.isAppAvailable"))
+
+        let methodUnavailable = checkAvailability(
+            sources: [.init(path: "StaticExplicit.swift", contents: source)], version: .init(1, 15, 0), build: nil
+        )
+        XCTAssertEqual(methodUnavailable.count, 1)
+        XCTAssertTrue(methodUnavailable[0].message.contains("1.16.0"))
+        XCTAssertTrue(methodUnavailable[0].message.contains("AppVersionRuntime.isAvailable"))
+    }
+
+    func testClassStaticMethodOptInDoesNotCoverExtensionsOrOptedOutClasses() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class DirectOnly {}
+        extension DirectOnly { static func extensionMethod() {} }
+        @AppAvailableClass(min: "1.15.0")
+        final class OptedOut { static func begin() {} }
+        func entry() { DirectOnly.extensionMethod(); OptedOut.begin() }
+        """
+        XCTAssertTrue(messages(source, at: .init(1, 14, 9)).isEmpty)
+    }
+
+    func testExtensionStaticMethodDoesNotReceiveTheClassMethodProof() {
+        let sources = [
+            AvailabilitySource(path: "Session.swift", contents: """
+            @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+            final class Session {
+                static func protected() {}
+            }
+            """),
+            AvailabilitySource(path: "Session+Legacy.swift", contents: """
+            extension Session {
+                static func legacy() { Session.protected() }
+            }
+            """),
+        ]
+        let findings = checkAvailability(sources: sources, version: .init(1, 14, 9), build: nil)
+        XCTAssertEqual(findings.count, 1)
+        XCTAssertEqual(findings[0].path, "Session+Legacy.swift")
+    }
+
+    func testStaticOverloadInAnExtensionDisablesTheConservativeClassLookup() {
+        let sources = [
+            AvailabilitySource(path: "Session.swift", contents: """
+            @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+            final class Session {
+                static func open(_ value: Int) {}
+            }
+            """),
+            AvailabilitySource(path: "Session+Text.swift", contents: """
+            extension Session {
+                static func open(_ value: String) {}
+            }
+            func entry() { Session.open("text") }
+            """),
+        ]
+        XCTAssertTrue(checkAvailability(sources: sources, version: .init(1, 14, 9), build: nil).isEmpty)
+    }
+
+    func testClassGuardCanProveAnEquivalentExplicitStaticMethodRequirement() {
+        let source = """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        final class Session {
+            @AppAvailable(min: "1.15.0") static func begin() {}
+        }
+        func entry() {
+            guard Session.isAppAvailable else { return }
+            Session.begin()
+        }
+        """
+        XCTAssertTrue(messages(source, at: .init(1, 14, 9)).isEmpty)
+    }
+
+    func testClassStaticMethodUsesTheClassSeverity() {
+        let findings = checkAvailability(sources: [.init(path: "StaticSeverity.swift", contents: """
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true, severity: .warning)
+        final class Session { static func begin() {} }
+        func entry() { Session.begin() }
+        """)], version: .init(1, 14, 9), build: nil)
+        XCTAssertEqual(findings.map(\.severity), [.warning])
+    }
 }

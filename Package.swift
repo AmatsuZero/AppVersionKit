@@ -23,6 +23,7 @@ let package = Package(
         .macro(name: "AppVersionMacros", dependencies: [
             "AppVersionModel",
             .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
+            .product(name: "SwiftIfConfig", package: "swift-syntax"),
             .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
             .product(name: "SwiftParser", package: "swift-syntax")
         ]),

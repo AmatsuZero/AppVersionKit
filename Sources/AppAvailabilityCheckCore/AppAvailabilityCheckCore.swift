@@ -131,18 +131,25 @@ private enum Target: Hashable {
     case type(String)
     case globalFunction(name: String, labels: [String?])
     case instanceFunction(type: String, name: String, labels: [String?])
+    case staticFunction(type: String, name: String, labels: [String?])
 
     var displayName: String {
         switch self {
         case let .type(name): name
-        case let .globalFunction(name, _), let .instanceFunction(_, name, _): "\(name)()"
+        case let .globalFunction(name, _), let .instanceFunction(_, name, _), let .staticFunction(_, name, _): "\(name)()"
         }
+    }
+
+    var isStaticFunction: Bool {
+        if case .staticFunction = self { return true }
+        return false
     }
 }
 
 private struct DeclarationIndex {
     private(set) var requirements: [Target: Requirement] = [:]
     private let declarations: Set<Target>
+    private let staticFunctions: Set<Target>
     private let baseTypes: [String: String]
     private let ambiguousTypes: Set<String>
 
@@ -151,20 +158,21 @@ private struct DeclarationIndex {
         for source in sources { collector.walk(source.tree) }
         requirements = collector.requirements
         declarations = collector.seen
+        staticFunctions = collector.staticFunctions
         baseTypes = collector.baseTypes
         ambiguousTypes = collector.ambiguousTypes
     }
 
     var candidateSpellings: Set<String> {
-        Set(requirements.keys.map {
+        Set((Array(requirements.keys.filter { !$0.isStaticFunction }) + Array(staticFunctions)).map {
             switch $0 {
             case let .type(name): name
-            case let .globalFunction(name, _), let .instanceFunction(_, name, _): name
+            case let .globalFunction(name, _), let .instanceFunction(_, name, _), let .staticFunction(_, name, _): name
             }
         })
     }
 
-    func requirement(for call: FunctionCallExprSyntax, in type: String?) -> (Target, Requirement)? {
+    func requirement(for call: FunctionCallExprSyntax, in type: String?, staticContext: Bool) -> (Target, Requirement?)? {
         let labels = call.arguments.map { $0.label?.text }
         let expression = call.calledExpression
         let member = expression.as(MemberAccessExprSyntax.self)
@@ -178,11 +186,20 @@ private struct DeclarationIndex {
         if let receiver = member?.base.flatMap(calledName) {
             let owner = (receiver == "self" || receiver == "Self") ? type : receiver
             guard let owner, !ambiguousTypes.contains(owner) else { return nil }
+            let staticTarget = Target.staticFunction(type: owner, name: name, labels: labels)
+            let isStaticReceiver = receiver != "self" || staticContext
+            if isStaticReceiver, staticFunctions.contains(staticTarget) {
+                return (staticTarget, requirements[staticTarget])
+            }
             let target = Target.instanceFunction(type: owner, name: name, labels: labels)
             return requirements[target].map { (target, $0) }
         }
         guard simpleName != nil else { return nil }
         if let type {
+            let staticTarget = Target.staticFunction(type: type, name: name, labels: labels)
+            if staticContext, !ambiguousTypes.contains(type), staticFunctions.contains(staticTarget) {
+                return (staticTarget, requirements[staticTarget])
+            }
             let target = Target.instanceFunction(type: type, name: name, labels: labels)
             if declarations.contains(target) {
                 guard !ambiguousTypes.contains(type) else { return nil }
@@ -216,6 +233,8 @@ private func typeName(_ node: Syntax) -> String? {
 private final class DeclarationCollector: SyntaxVisitor {
     var requirements: [Target: Requirement] = [:]
     var seen = Set<Target>()
+    var staticFunctions = Set<Target>()
+    private var staticFunctionSignatures = Set<Target>()
     var baseTypes: [String: String] = [:]
     var ambiguousTypes = Set<String>()
     private var typeNames = Set<String>()
@@ -242,11 +261,18 @@ private final class DeclarationCollector: SyntaxVisitor {
         let labels = node.signature.parameterClause.parameters.map {
             $0.firstName.text == "_" ? nil : $0.firstName.text
         }
-        if node.parent?.is(MemberBlockItemSyntax.self) == true,
-           let owner = node.parent?.parent?.parent?.parent
-        {
+        if let owner = directMemberOwner(of: node) {
             if let name = typeName(owner) {
                 record(.instanceFunction(type: name, name: node.name.text, labels: labels), attributes: node.attributes)
+                if isStaticOrClassMethod(node) {
+                    let target = Target.staticFunction(type: name, name: node.name.text, labels: labels)
+                    if !staticFunctionSignatures.insert(target).inserted {
+                        staticFunctions.remove(target)
+                    } else if let classDecl = owner.as(ClassDeclSyntax.self), checksStaticMethods(classDecl.attributes) {
+                        staticFunctions.insert(target)
+                        record(target, attributes: node.attributes)
+                    }
+                }
             }
         } else if node.parent?.parent?.parent?.is(SourceFileSyntax.self) == true {
             record(.globalFunction(name: node.name.text, labels: labels), attributes: node.attributes)
@@ -270,65 +296,96 @@ private final class SourceAnalyzer {
     }
 
     var findings: [AvailabilityFinding] {
-        analyze(Syntax(source.tree), owner: nil, protected: Protection())
+        analyze(Syntax(source.tree), owner: nil, protected: Protection(), staticContext: false)
         return findingsStorage
     }
 
-    private func analyze(_ node: Syntax, owner: String?, protected: Protection) {
+    private func analyze(_ node: Syntax, owner: String?, protected: Protection, staticContext: Bool) {
         if node.is(TokenSyntax.self) || node.is(AttributeListSyntax.self) { return }
         if let items = node.as(CodeBlockItemListSyntax.self) {
             var active = protected
             for item in items {
-                analyze(Syntax(item.item), owner: owner, protected: active)
+                analyze(Syntax(item.item), owner: owner, protected: active, staticContext: staticContext)
                 // Swift requires control to leave every guard's failure branch.
-                if let statement = item.item.as(GuardStmtSyntax.self), let proof = protection(in: statement.conditions) {
+                if let statement = item.item.as(GuardStmtSyntax.self), let proof = protection(in: statement.conditions, owner: owner) {
                     active.insert(proof)
                 }
             }
             return
         }
         if let conditional = node.as(IfExprSyntax.self) {
-            analyze(Syntax(conditional.conditions), owner: owner, protected: protected)
+            analyze(Syntax(conditional.conditions), owner: owner, protected: protected, staticContext: staticContext)
             var success = protected
-            if let proof = protection(in: conditional.conditions) { success.insert(proof) }
-            analyze(Syntax(conditional.body), owner: owner, protected: success)
-            if let alternate = conditional.elseBody { analyze(Syntax(alternate), owner: owner, protected: protected) }
+            if let proof = protection(in: conditional.conditions, owner: owner) { success.insert(proof) }
+            analyze(Syntax(conditional.body), owner: owner, protected: success, staticContext: staticContext)
+            if let alternate = conditional.elseBody { analyze(Syntax(alternate), owner: owner, protected: protected, staticContext: staticContext) }
             return
         }
         if let function = node.as(FunctionDeclSyntax.self) {
             var entry = Protection()
             if let rule = requirement(from: function.attributes) { entry.insert(.requirement(rule)) }
-            if let body = function.body { analyze(Syntax(body), owner: owner, protected: entry) }
+            if isStaticOrClassMethod(function), let declaration = directMemberOwner(of: function)?.as(ClassDeclSyntax.self),
+               checksStaticMethods(declaration.attributes)
+            {
+                entry.insert(.type(declaration.name.text))
+            }
+            if let body = function.body {
+                analyze(Syntax(body), owner: owner, protected: entry, staticContext: isStaticOrClassMethod(function))
+            }
             return
         }
         if let closure = node.as(ClosureExprSyntax.self) {
             // A closure can execute after the surrounding availability check.
-            analyze(Syntax(closure.statements), owner: owner, protected: Protection())
+            analyze(Syntax(closure.statements), owner: owner, protected: Protection(), staticContext: staticContext)
             return
         }
-        if let call = node.as(FunctionCallExprSyntax.self) { record(call, owner: owner, protected: protected) }
+        if let call = node.as(FunctionCallExprSyntax.self) {
+            record(call, owner: owner, protected: protected, staticContext: staticContext)
+        }
         let newOwner = node.is(DeclSyntax.self) ? typeName(node) : nil
         for child in node.children(viewMode: .sourceAccurate) {
-            analyze(child, owner: newOwner ?? owner, protected: newOwner == nil ? protected : Protection())
+            analyze(
+                child,
+                owner: newOwner ?? owner,
+                protected: newOwner == nil ? protected : Protection(),
+                staticContext: newOwner == nil ? staticContext : false
+            )
         }
     }
 
-    private func record(_ call: FunctionCallExprSyntax, owner: String?, protected: Protection) {
-        guard let (target, ownRule) = index.requirement(for: call, in: owner) else { return }
-        let rules: [Requirement]
-        if case let .type(type) = target { rules = index.rules(forTypeNamed: type) }
-        else { rules = [ownRule] }
+    private func record(_ call: FunctionCallExprSyntax, owner: String?, protected: Protection, staticContext: Bool) {
+        guard let (target, ownRule) = index.requirement(for: call, in: owner, staticContext: staticContext) else { return }
+        let rules: [(requirement: Requirement, isClassRequirement: Bool)]
+        switch target {
+        case let .type(type):
+            rules = index.rules(forTypeNamed: type).map { ($0, true) }
+        case let .staticFunction(type, _, _):
+            rules = index.rules(forTypeNamed: type).map { ($0, true) }
+                + (ownRule.map { [($0, false)] } ?? [])
+        case .globalFunction, .instanceFunction:
+            guard let ownRule else { return }
+            rules = [(ownRule, false)]
+        }
         let unmet = rules.filter {
-            !host.satisfies($0) && !protected.covers(target: target, requirement: $0, index: index)
+            !host.satisfies($0.requirement)
+                && !protected.covers(
+                    target: target,
+                    requirement: $0.requirement,
+                    index: index,
+                    allowExactTypeMatch: $0.isClassRequirement
+                )
         }
         // A warning on a subclass cannot mask an error from an unavailable superclass.
-        guard let requirement = unmet.first(where: { ($0.severity ?? host.defaultSeverity) == .error }) ?? unmet.first else { return }
+        guard let unmetRequirement = unmet.first(where: { ($0.requirement.severity ?? host.defaultSeverity) == .error }) ?? unmet.first else { return }
+        let requirement = unmetRequirement.requirement
         let location = call.startLocation(converter: converter)
         let guidance: String
         switch target {
         case let .type(type):
             guidance = "Check \(type).isAppAvailable before this call"
-        case .globalFunction, .instanceFunction:
+        case let .staticFunction(type, _, _) where unmetRequirement.isClassRequirement:
+            guidance = "Check \(type).isAppAvailable before this call"
+        case .globalFunction, .instanceFunction, .staticFunction:
             guidance = "Check \(requirement.runtimeQuery) before this call"
         }
         findingsStorage.append(.init(
@@ -362,11 +419,25 @@ private struct Protection {
         return protection
     }
 
-    func covers(target: Target, requirement: Requirement, index: DeclarationIndex) -> Bool {
-        if case let .type(name) = target, types.contains(name) { return true }
-        return requirements.contains(where: { $0.covers(requirement) })
-            || types.flatMap(index.rules(forTypeNamed:)).contains(where: { $0.covers(requirement) })
+    func covers(
+        target: Target, requirement: Requirement, index: DeclarationIndex,
+        allowExactTypeMatch: Bool = true
+    ) -> Bool {
+        if allowExactTypeMatch, case let .type(name) = target, types.contains(name) { return true }
+        if allowExactTypeMatch, case let .staticFunction(name, _, _) = target, types.contains(name) { return true }
+        if requirements.contains(where: { $0.covers(requirement) }) { return true }
+        return types.flatMap(index.rules(forTypeNamed:)).contains(where: { $0.covers(requirement) })
     }
+}
+
+private func directMemberOwner(of function: FunctionDeclSyntax) -> Syntax? {
+    var current = function.parent
+    while let node = current {
+        if node.is(CodeBlockSyntax.self) || node.is(ClosureExprSyntax.self) { return nil }
+        if node.is(MemberBlockSyntax.self) { return node.parent }
+        current = node.parent
+    }
+    return nil
 }
 
 private func requirement(from attributes: AttributeListSyntax) -> Requirement? {
@@ -374,6 +445,19 @@ private func requirement(from attributes: AttributeListSyntax) -> Requirement? {
         isAppVersionAttribute($0, named: "AppAvailable") || isAppVersionAttribute($0, named: "AppAvailableClass")
     }) else { return nil }
     return requirement(from: attribute)
+}
+
+private func checksStaticMethods(_ attributes: AttributeListSyntax) -> Bool {
+    guard let attribute = attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
+        isAppVersionAttribute($0, named: "AppAvailableClass")
+    }), case let .argumentList(arguments) = attribute.arguments else { return false }
+    return arguments.contains { argument in
+        argument.label?.text == "checkStaticMethods" && argument.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
+    }
+}
+
+private func isStaticOrClassMethod(_ function: FunctionDeclSyntax) -> Bool {
+    function.modifiers.contains { ["static", "class"].contains($0.name.text) }
 }
 
 private func requirement(from attribute: AttributeSyntax) -> Requirement? {
@@ -399,20 +483,20 @@ private func requirement(from attribute: AttributeSyntax) -> Requirement? {
     return Requirement(min: min, minBuild: minBuild, max: max, feature: feature, severity: severity)
 }
 
-private func protection(in conditions: ConditionElementListSyntax) -> Protection? {
+private func protection(in conditions: ConditionElementListSyntax, owner: String?) -> Protection? {
     guard conditions.count == 1,
           case let .expression(expression) = conditions.first!.condition else { return nil }
-    return protection(in: expression)
+    return protection(in: expression, owner: owner)
 }
 
-private func protection(in expression: ExprSyntax) -> Protection? {
+private func protection(in expression: ExprSyntax, owner: String?) -> Protection? {
     if let member = expression.as(MemberAccessExprSyntax.self),
        member.declName.baseName.text == "isAppAvailable",
        let base = member.base,
        let name = calledName(base)
     {
         guard expression.trimmedDescription == "\(name).isAppAvailable" else { return nil }
-        return .type(name)
+        return .type(name == "Self" ? owner ?? name : name)
     }
     guard let call = expression.as(FunctionCallExprSyntax.self),
           calledMemberName(call.calledExpression) == "isAvailable",

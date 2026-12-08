@@ -11,15 +11,7 @@ public struct AppAvailableMacro: BodyMacro {
         guard let function = declaration.as(FunctionDeclSyntax.self) else {
             throw AvailabilityDiagnostic.error(node, "declaration", "@AppAvailable is not supported on this declaration")
         }
-        let occurrences = function.attributes.compactMap { $0.as(AttributeSyntax.self) }.filter { attribute in
-            if let name = attribute.attributeName.as(IdentifierTypeSyntax.self) {
-                return name.name.text == "AppAvailable"
-            }
-            guard let name = attribute.attributeName.as(MemberTypeSyntax.self) else { return false }
-            return name.name.text == "AppAvailable"
-                && name.baseType.as(IdentifierTypeSyntax.self)?.name.text == "AppVersionKit"
-        }
-        if occurrences.count > 1 {
+        if try function.attributes.appVersionAttributes(named: "AppAvailable", in: context).count > 1 {
             throw AvailabilityDiagnostic.error(node, "conflict", "Conflicting body macros: use a single @AppAvailable")
         }
         guard let body = function.body else {
@@ -30,11 +22,34 @@ public struct AppAvailableMacro: BodyMacro {
         if arguments.skip, !returnsVoid {
             throw AvailabilityDiagnostic.error(node, "skip", ".skip requires a Void-returning function")
         }
-        guard arguments.hasRequirement else { return Array(body.statements) }
-        let sourceLocation = context.location(of: node)
-        let message = "\(function.name.text) requires \(arguments.requirementDescription)"
+        var checkedBody = body
+        if arguments.hasRequirement {
+            checkedBody.statements = guardedBody(
+                body, returnsVoid: returnsVoid, arguments: arguments, available: arguments.availabilityCheck,
+                declaration: function.name.text, message: "\(function.name.text) requires \(arguments.requirementDescription)",
+                sourceLocation: context.location(of: node)
+            )
+        }
+        if function.isTypeMethod, let owner = context.lexicalContext.first?.as(ClassDeclSyntax.self),
+           let attribute = try owner.attributes.appVersionAttributes(named: "AppAvailableClass", in: context).first,
+           let classArguments = try? AvailabilityArguments(attribute), classArguments.checkStaticMethods
+        {
+            let name = "\(owner.name.text).\(function.name.text)"
+            checkedBody.statements = guardedBody(
+                checkedBody, returnsVoid: returnsVoid, arguments: classArguments, available: "Self.isAppAvailable",
+                declaration: name, message: "\(name) requires \(owner.name.text).isAppAvailable",
+                sourceLocation: context.location(of: function.name)
+            )
+        }
+        return Array(checkedBody.statements)
+    }
+
+    private static func guardedBody(
+        _ body: CodeBlockSyntax, returnsVoid: Bool, arguments: AvailabilityArguments, available: ExprSyntax,
+        declaration: String, message: String, sourceLocation: AbstractSourceLocation?
+    ) -> CodeBlockItemListSyntax {
         let event = arguments.unavailableEvent(
-            declaration: function.name.text,
+            declaration: declaration,
             kind: "function",
             failurePolicy: arguments.skip ? "skip" : "assert",
             sourceFile: sourceLocation?.file,
@@ -53,7 +68,6 @@ public struct AppAvailableMacro: BodyMacro {
                 line: \(sourceLine)
             )
             """
-        let available = arguments.availabilityCheck
         // Keep single-expression return inference, including Never and if/switch
         // branches that contain explicit returns. A second statement disables it.
         if !returnsVoid {
@@ -69,7 +83,7 @@ public struct AppAvailableMacro: BodyMacro {
             \(failure)
         }
         """
-        return [check] + Array(body.statements)
+        return [check] + body.statements
     }
 
     public static func expansion(

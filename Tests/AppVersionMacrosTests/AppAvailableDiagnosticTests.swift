@@ -74,6 +74,15 @@ final class AppAvailableDiagnosticTests: XCTestCase {
         )
     }
 
+    func testClassStaticMethodOptInRequiresABoolLiteral() {
+        let prefix = "@AppAvailableClass(checkStaticMethods: "
+        assertMacroExpansion(
+            prefix + "enabled)\nclass Payment {}", expandedSource: "class Payment {}",
+            diagnostics: [.init(message: "checkStaticMethods requires true or false", line: 1, column: prefix.count + 1)],
+            macros: ["AppAvailableClass": AppAvailableClassMacro.self]
+        )
+    }
+
     func testPolicyMustBeStatic() {
         diagnose("@AppAvailable(onUnavailable: choice)", id: "policy", message: "Expected .assert or .skip", column: 30)
     }

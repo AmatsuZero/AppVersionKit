@@ -1,3 +1,4 @@
+import SwiftIfConfig
 import SwiftSyntax
 import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
@@ -71,5 +72,54 @@ public struct AppAvailableClassMacro: MemberMacro {
         }()
         """)
         return members
+    }
+}
+
+extension AppAvailableClassMacro: MemberAttributeMacro {
+    public static func expansion(
+        of node: AttributeSyntax, attachedTo declaration: some DeclGroupSyntax,
+        providingAttributesFor member: some DeclSyntaxProtocol, in context: some MacroExpansionContext
+    ) throws -> [AttributeSyntax] {
+        // Argument diagnostics are emitted once by the member role.
+        guard declaration.is(ClassDeclSyntax.self), let function = member.as(FunctionDeclSyntax.self),
+              function.isTypeMethod, (try? AvailabilityArguments(node))?.checkStaticMethods == true,
+              try function.attributes.appVersionAttributes(named: "AppAvailable", in: context).isEmpty else { return [] }
+        return ["@AppVersionKit.AppAvailable()"]
+    }
+}
+
+extension FunctionDeclSyntax {
+    var isTypeMethod: Bool {
+        modifiers.contains { [.keyword(.static), .keyword(.class)].contains($0.name.tokenKind) }
+    }
+}
+
+extension AttributeListSyntax {
+    func appVersionAttributes(named expected: String, in context: some MacroExpansionContext) throws -> [AttributeSyntax] {
+        var active = self
+        let conditionals = compactMap { $0.as(IfConfigDeclSyntax.self) }
+        if !conditionals.isEmpty {
+            if let config = context.buildConfiguration {
+                let resolved = removingInactive(in: config)
+                for diagnostic in resolved.diagnostics { context.diagnose(diagnostic) }
+                active = resolved.result.cast(AttributeListSyntax.self)
+            } else {
+                // Never silently drop a conditional availability rule if the host cannot resolve #if.
+                for block in conditionals {
+                    for clause in block.clauses {
+                        if let attributes = clause.elements?.as(AttributeListSyntax.self),
+                           try !attributes.appVersionAttributes(named: expected, in: context).isEmpty
+                        {
+                            throw AvailabilityDiagnostic.error(block, "conditionalAttribute", "Move #if around the entire declaration")
+                        }
+                    }
+                }
+            }
+        }
+        return active.compactMap { $0.as(AttributeSyntax.self) }.filter { attribute in
+            if let name = attribute.attributeName.as(IdentifierTypeSyntax.self) { return name.name.text == expected }
+            guard let name = attribute.attributeName.as(MemberTypeSyntax.self) else { return false }
+            return name.name.text == expected && name.baseType.as(IdentifierTypeSyntax.self)?.name.text == "AppVersionKit"
+        }
     }
 }

@@ -48,6 +48,30 @@ private struct Flags: FeatureFlagProvider {
 @AppAvailableClass(feature: "Checkout")
 private final class Checkout {}
 
+@AppAvailableClass(max: "3.0.0")
+private class PaymentBase {}
+
+#if os(macOS)
+    @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+#endif
+private class StaticPayment: PaymentBase {
+    static func start() -> Int { 42 }
+    class func quote() -> Int { 7 }
+
+    #if os(macOS)
+        @AppAvailable(feature: "Extra", onUnavailable: .skip)
+    #endif
+    static func extra() { print("extra") }
+
+    #if os(macOS)
+        static func platform() -> Int { 17 }
+    #endif
+}
+
+private extension StaticPayment {
+    static func legacy() -> Int { 9 }
+}
+
 @main enum Consumer {
     static func main() throws {
         AppVersionRuntime.configureAvailabilityEventHandler { event in
@@ -108,6 +132,19 @@ private final class Checkout {}
             try bytes.write(to: plist)
             precondition(AppVersionRuntime.current == first)
             print(first)
+        default: runStaticMethod(CommandLine.arguments.last)
+        }
+    }
+
+    private static func runStaticMethod(_ mode: String?) {
+        switch mode {
+        case "static": print(StaticPayment.start())
+        case "classMethod": print(StaticPayment.quote())
+        case "guardedStatic":
+            if StaticPayment.isAppAvailable { print(StaticPayment.start()) } else { print("fallback") }
+        case "explicitStatic": StaticPayment.extra()
+        case "extensionStatic": print(StaticPayment.legacy())
+        case "conditionalStatic": print(StaticPayment.platform())
         default: preconditionFailure("unknown test case")
         }
     }

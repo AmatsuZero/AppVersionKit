@@ -126,6 +126,33 @@ final class AppAvailableExpansionTests: XCTestCase {
         )
     }
 
+    func testClassAddsFunctionMacroOnlyToUnannotatedTypeMethods() {
+        // Expand the class role alone so the inserted attributes remain visible.
+        assertMacroExpansion(
+            """
+            @AppAvailableClass(checkStaticMethods: true)
+            final class Payment {
+                static func pay() {}
+                @AppAvailable(feature: "Extra") class func extra() {}
+                func instance() {}
+                static var enabled: Bool { true }
+            }
+            """, expandedSource: """
+            final class Payment {
+                @AppVersionKit.AppAvailable()
+                static func pay() {}
+                @AppAvailable(feature: "Extra") class func extra() {}
+                func instance() {}
+                static var enabled: Bool { true }
+
+                @_nonoverride @nonobjc nonisolated static var isAppAvailable: Swift.Bool {
+                    true
+                }
+            }
+            """, macros: ["AppAvailableClass": AppAvailableClassMacro.self]
+        )
+    }
+
     func testNilBuildWithoutBoundsKeepsTheOriginalBody() {
         assertMacroExpansion(
             "@AppAvailable(minBuild: nil)\nfunc value() -> Int { 7 }",

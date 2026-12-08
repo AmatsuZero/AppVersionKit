@@ -8,6 +8,7 @@ struct AvailabilityArguments {
     var minBuild: UInt?
     var max: AppVersion?
     var feature: String?
+    var checkStaticMethods = false
     var skip = false
 
     init(_ attribute: AttributeSyntax) throws {
@@ -22,6 +23,11 @@ struct AvailabilityArguments {
             case "minBuild": minBuild = try Self.build(argument.expression)
             case "max": max = try Self.version(argument.expression)
             case "feature": feature = try Self.feature(argument.expression)
+            case "checkStaticMethods":
+                guard let literal = argument.expression.as(BooleanLiteralExprSyntax.self) else {
+                    throw AvailabilityDiagnostic.error(argument.expression, "checkStaticMethods", "checkStaticMethods requires true or false")
+                }
+                checkStaticMethods = literal.literal.tokenKind == .keyword(.true)
             case "severity":
                 guard let member = argument.expression.as(MemberAccessExprSyntax.self),
                       AppAvailabilityDiagnosticSeverity(rawValue: member.declName.baseName.text) != nil,

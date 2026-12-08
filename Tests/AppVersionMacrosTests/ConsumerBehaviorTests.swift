@@ -96,7 +96,49 @@ private class InheritingGate: GatedBase {}
 @AppAvailableClass(min: "2.0.0", severity: .warning)
 private final class GatedChild: InheritingGate {}
 
+@AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+private class StaticPayment {
+    static func identity<T>(_ value: T) async throws -> T { value }
+    class func choice() -> Int { 42 }
+    static var format: String { "v1" }
+    func cachedValue() -> Int { 7 }
+
+    @AppAvailable(feature: "Extra", onUnavailable: .skip)
+    static func append(_ calls: inout Int) { calls += 1 }
+}
+
 final class ConsumerBehaviorTests: XCTestCase {
+    func testOptInLeavesExistingInstancesPropertiesAndUnselectedClassesUnchanged() {
+        @AppAvailableClass(min: "1.15.0") final class DefaultPayment {
+            static func start() -> Int { 8 }
+        }
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: false) final class OptedOut {
+            class func start() -> Int { 9 }
+        }
+        let payment = AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 15, 0))) { StaticPayment() }
+        AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 11, 0))) {
+            XCTAssertEqual(StaticPayment.format, "v1")
+            XCTAssertEqual(payment.cachedValue(), 7)
+            XCTAssertEqual(DefaultPayment.start(), 8)
+            XCTAssertEqual(OptedOut.start(), 9)
+        }
+    }
+
+    func testOptedInMethodsPreserveReturnAndAdditionalMethodRule() async throws {
+        try await AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 15, 0))) {
+            let value = try await StaticPayment.identity("ok")
+            XCTAssertEqual(value, "ok")
+            XCTAssertEqual(StaticPayment.choice(), 42)
+            var calls = 0
+            for enabled in [false, true] {
+                AppVersionRuntime.withFeatureFlagProvider(FixedFeatureFlags(enabled: enabled ? ["Extra"] : [])) {
+                    StaticPayment.append(&calls)
+                    XCTAssertEqual(calls, enabled ? 1 : 0)
+                }
+            }
+        }
+    }
+
     func testClassQueryIncludesInheritedRestrictionsBeforeConstruction() {
         for (version, expected) in [(1, false), (2, true), (3, false)] {
             AppVersionRuntime.withProvider(Fixed(currentVersion: .init(UInt(version), 0, 0))) {

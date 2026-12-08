@@ -60,6 +60,14 @@ cases = [("2.0.0", "assert", "42", None), ("2.0.0", "skip", "[7]", None),
          ("2.0.0", "secondInstance", "created twice", None), ("1.9.9", "secondInstance", None, "type ImplicitFeature"),
          ("2.0.0", "decode", "7", None), ("1.9.9", "decode", None, "type Record"),
          (None, "flags", "false", None), (None, "closedFlagClass", None, "type Checkout")]
+cases += [
+    ("1.11.0", "static", None, "function StaticPayment.start"), ("1.15.0", "static", "42", None),
+    ("3.0.0", "static", None, "function StaticPayment.start"),
+    ("1.11.0", "classMethod", None, "function StaticPayment.quote"), ("1.15.0", "classMethod", "7", None),
+    ("1.11.0", "guardedStatic", "fallback", None), ("1.15.0", "guardedStatic", "42", None),
+    ("1.11.0", "explicitStatic", None, "function StaticPayment.extra"), ("1.15.0", "explicitStatic", "", "function extra"),
+    ("1.11.0", "extensionStatic", "9", None), ("1.11.0", "conditionalStatic", None, "function StaticPayment.platform"),
+]
 build_cases = [
     ("1.10.9", "9999", "build", "false", "function markAvailable"), ("1.11.0", "1199", "build", "false", "function markAvailable"),
     ("1.11.0", "1200", "build", "true", None), ("1.11.0", "1200.1", "build", "true", None),
