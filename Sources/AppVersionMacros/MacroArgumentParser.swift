@@ -8,7 +8,7 @@ struct AvailabilityArguments {
     var minBuild: UInt?
     var max: AppVersion?
     var feature: String?
-    var checkStaticMethods = false
+    var checkStaticMethods = true
     var skip = false
 
     init(_ attribute: AttributeSyntax) throws {

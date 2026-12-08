@@ -114,9 +114,9 @@ final class LookupTests: XCTestCase {
         """).count, 1)
     }
 
-    func testClassOptInChecksDirectStaticAndClassMethods() {
+    func testClassChecksDirectStaticAndClassMethodsByDefault() {
         let findings = checkAvailability(sources: [.init(path: "Static.swift", contents: """
-        @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+        @AppAvailableClass(min: "1.15.0")
         class Session {
             static func begin() {}
             class func finish() {}
@@ -177,7 +177,7 @@ final class LookupTests: XCTestCase {
     func testClassStaticMethodsIncludeBaseClassRequirements() {
         let findings = checkAvailability(sources: [.init(path: "StaticBase.swift", contents: """
         @AppAvailableClass(min: "1.15.0") class Base {}
-        @AppAvailableClass(min: "1.0.0", checkStaticMethods: true) final class Child: Base {
+        @AppAvailableClass final class Child: Base {
             static func begin() {}
         }
         func entry() { Child.begin() }
@@ -228,12 +228,12 @@ final class LookupTests: XCTestCase {
         XCTAssertTrue(methodUnavailable[0].message.contains("AppVersionRuntime.isAvailable"))
     }
 
-    func testClassStaticMethodOptInDoesNotCoverExtensionsOrOptedOutClasses() {
+    func testClassStaticMethodChecksExcludeExtensionsAndOptedOutClasses() {
         let source = """
         @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
         final class DirectOnly {}
         extension DirectOnly { static func extensionMethod() {} }
-        @AppAvailableClass(min: "1.15.0")
+        @AppAvailableClass(min: "1.15.0", checkStaticMethods: false)
         final class OptedOut { static func begin() {} }
         func entry() { DirectOnly.extensionMethod(); OptedOut.begin() }
         """

@@ -450,10 +450,10 @@ private func requirement(from attributes: AttributeListSyntax) -> Requirement? {
 private func checksStaticMethods(_ attributes: AttributeListSyntax) -> Bool {
     guard let attribute = attributes.compactMap({ $0.as(AttributeSyntax.self) }).first(where: {
         isAppVersionAttribute($0, named: "AppAvailableClass")
-    }), case let .argumentList(arguments) = attribute.arguments else { return false }
-    return arguments.contains { argument in
-        argument.label?.text == "checkStaticMethods" && argument.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
-    }
+    }) else { return false }
+    guard case let .argumentList(arguments) = attribute.arguments,
+          let option = arguments.first(where: { $0.label?.text == "checkStaticMethods" }) else { return true }
+    return option.expression.as(BooleanLiteralExprSyntax.self)?.literal.tokenKind == .keyword(.true)
 }
 
 private func isStaticOrClassMethod(_ function: FunctionDeclSyntax) -> Bool {

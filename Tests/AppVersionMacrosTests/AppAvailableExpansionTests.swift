@@ -126,11 +126,11 @@ final class AppAvailableExpansionTests: XCTestCase {
         )
     }
 
-    func testClassAddsFunctionMacroOnlyToUnannotatedTypeMethods() {
+    func testClassAddsFunctionMacroToUnannotatedTypeMethodsByDefault() {
         // Expand the class role alone so the inserted attributes remain visible.
         assertMacroExpansion(
             """
-            @AppAvailableClass(checkStaticMethods: true)
+            @AppAvailableClass
             final class Payment {
                 static func pay() {}
                 @AppAvailable(feature: "Extra") class func extra() {}

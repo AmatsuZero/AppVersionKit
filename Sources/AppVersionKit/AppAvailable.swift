@@ -12,11 +12,11 @@ public macro AppAvailable(
     severity: AppAvailabilityDiagnosticSeverity = .error
 ) = #externalMacro(module: "AppVersionMacros", type: "AppAvailableMacro")
 
-/// Checks construction and, when requested, static and class methods declared in the class body.
+/// Checks construction and static and class methods declared in the class body. Pass `false` to check construction only.
 @attached(memberAttribute)
 @attached(member, names: arbitrary)
 public macro AppAvailableClass(
     min: String? = nil, minBuild: UInt? = nil, max: String? = nil,
     feature: String? = nil, severity: AppAvailabilityDiagnosticSeverity = .error,
-    checkStaticMethods: Bool = false
+    checkStaticMethods: Bool = true
 ) = #externalMacro(module: "AppVersionMacros", type: "AppAvailableClassMacro")

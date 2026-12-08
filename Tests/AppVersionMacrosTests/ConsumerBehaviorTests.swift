@@ -108,19 +108,21 @@ private class StaticPayment {
 }
 
 final class ConsumerBehaviorTests: XCTestCase {
-    func testOptInLeavesExistingInstancesPropertiesAndUnselectedClassesUnchanged() {
-        @AppAvailableClass(min: "1.15.0") final class DefaultPayment {
-            static func start() -> Int { 8 }
-        }
+    func testInstanceMethodsPropertiesAndOptedOutTypeMethodsRemainAvailable() {
         @AppAvailableClass(min: "1.15.0", checkStaticMethods: false) final class OptedOut {
             class func start() -> Int { 9 }
+            @AppAvailable(min: "1.15.0", onUnavailable: .skip)
+            static func record(_ count: inout Int) { count += 1 }
         }
         let payment = AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 15, 0))) { StaticPayment() }
         AppVersionRuntime.withProvider(Fixed(currentVersion: .init(1, 11, 0))) {
             XCTAssertEqual(StaticPayment.format, "v1")
             XCTAssertEqual(payment.cachedValue(), 7)
-            XCTAssertEqual(DefaultPayment.start(), 8)
             XCTAssertEqual(OptedOut.start(), 9)
+            XCTAssertFalse(OptedOut.isAppAvailable)
+            var count = 0
+            OptedOut.record(&count)
+            XCTAssertEqual(count, 0)
         }
     }
 

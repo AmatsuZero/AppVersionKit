@@ -52,7 +52,7 @@ private final class Checkout {}
 private class PaymentBase {}
 
 #if os(macOS)
-    @AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+    @AppAvailableClass(min: "1.15.0")
 #endif
 private class StaticPayment: PaymentBase {
     static func start() -> Int { 42 }

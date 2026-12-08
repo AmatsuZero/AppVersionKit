@@ -4,7 +4,7 @@
 
 ## Swift Package Manager
 
-在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.6.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
+在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.7.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
 
 ```swift
 import AppVersionKit
@@ -22,15 +22,15 @@ let canPay = AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuild: 1200)
 
 - 营销版本使用三段十进制数字，区间为 `min <= current < max`。上例中，`1.11.0 (1199)` 不满足，`1.11.0 (1200)` 和 `1.11.1 (1)` 均满足。
 - 函数默认策略 `.assert` 在版本不满足时触发 `preconditionFailure`。`.skip` 只支持 Void 函数，可与系统 `@available` 共用。每个函数限一个函数体宏。
-- 类宏在实例存储属性初始化时执行检查，实参和部分初始化代码可能先执行。省略 `checkStaticMethods` 或传入 `false` 时，静态成员调用和已有实例的访问不会触发构造检查。`-Ounchecked` 构建不能依赖前置条件检查。
+- 类宏在实例存储属性初始化时执行检查，实参和部分初始化代码可能先执行。类体内直接声明的静态方法和类方法也默认执行检查。已有实例的访问不会触发构造检查。`-Ounchecked` 构建不能依赖前置条件检查。
 - 测试可以用 `AppVersionRuntime.withProvider(_:operation:)` 在作用域内注入版本。实际签名及同步、异步用例见 [Runtime 测试](Tests/AppVersionRuntimeTests)。
 
 ### 限制类的静态方法和类方法
 
-`@AppAvailableClass` 的 `checkStaticMethods` 默认是 `false`，以保持已有类标注的构造检查语义。显式设为 `true` 后，类体内直接声明的 `static func` 和 `class func` 会在进入方法体前按类的版本、build 和 Feature Flag 规则检查。
+`@AppAvailableClass` 的 `checkStaticMethods` 默认是 `true`。类体内直接声明的 `static func` 和 `class func` 会在进入方法体前按类的版本、build 和 Feature Flag 规则检查。
 
 ```swift
-@AppAvailableClass(min: "1.15.0", checkStaticMethods: true)
+@AppAvailableClass(min: "1.15.0")
 final class PaymentSession {
     static func start() {}
     class func retry() -> Bool { true }
@@ -42,7 +42,9 @@ func openPayment() {
 }
 ```
 
-同一静态方法可以额外标记 `@AppAvailable`，运行时先检查类规则，再检查方法自己的规则。实例方法、属性访问器、extension 中新增的方法，以及子类自行实现的 override 需要分别声明限制。构建期 checker 会识别启用该选项的直接静态调用，并提示调用方用 `Type.isAppAvailable` 保护。
+同一静态方法可以额外标记 `@AppAvailable`，运行时先检查类规则，再检查方法自己的规则。实例方法、属性访问器、extension 中新增的方法，以及子类自行实现的 override 需要分别声明限制。构建期 checker 会识别直接静态调用，并提示调用方用 `Type.isAppAvailable` 保护。
+
+从 `0.6.0` 升级时，请检查已有类标注。在 `0.6.0` 中省略 `checkStaticMethods` 等同于 `false`，从 `0.7.0` 起等同于 `true`。需要允许低版本调用静态方法的类，可显式写 `checkStaticMethods: false`，保留仅检查构造的行为。
 
 ## 运行时不可用事件
 
@@ -150,9 +152,9 @@ swift test -Xswiftc -DAVK_ALTERNATE --filter ConsumerBehaviorTests
 在 Xcode 打开 [Demo](Demo/AppVersionDemo.xcodeproj) 可运行 iOS 示例。项目也包含 CocoaPods 的本地打包与模拟器消费测试，可以在 Apple Silicon Mac 上使用已验证的 Xcode 27.2、CocoaPods 1.17.0 运行。GitHub 发布的是源码快照。
 
 ```sh
-Scripts/package-pod.sh 0.6.0 build/pod
-python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.6.0.zip \
-  --version 0.6.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
+Scripts/package-pod.sh 0.7.0 build/pod
+python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.7.0.zip \
+  --version 0.7.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
 ```
 
 ## 版权
