@@ -1,3 +1,4 @@
+plugin 'cocoapods-appversionkit'
 source ENV.fetch('AVK_SPECS_SOURCE')
 platform :ios, '15.1'
 project 'AppVersionDemo'

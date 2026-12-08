@@ -7,26 +7,60 @@ private struct InputError: Error, CustomStringConvertible {
     init(_ message: String) { description = message }
 }
 
+private struct PluginSettings: Decodable {
+    let version: String
+    let build: String
+    let severity: String?
+
+    static func xcode() throws -> Self {
+        let environment = ProcessInfo.processInfo.environment
+        func value(_ name: String) throws -> String {
+            guard let value = environment[name], !value.isEmpty else {
+                throw InputError("\(name) is missing from the Xcode build environment")
+            }
+            return value
+        }
+        let severity = environment["APP_AVAILABILITY_SEVERITY"]
+        return try Self(version: value("MARKETING_VERSION"), build: value("CURRENT_PROJECT_VERSION"),
+                        severity: severity == "" ? nil : severity)
+    }
+
+    static func read(_ path: String) throws -> Self {
+        do {
+            return try JSONDecoder().decode(Self.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        } catch {
+            throw InputError("could not read \(path): \(error)")
+        }
+    }
+}
+
 private func run(_ arguments: [String]) throws -> Int32 {
-    var version: AppVersion?
-    var build: AppBuild?
-    var defaultSeverity = AppAvailabilityDiagnosticSeverity.error
+    var versionString: String?
+    var buildString: String?
+    var severityString: String?
+    var outputSourcePath: String?
     var paths: [String] = []
     var args = arguments.makeIterator()
     while let argument = args.next() {
         switch argument {
-        case "--version", "--build", "--severity", "--file-list":
+        case "--xcode-build-settings", "--config":
+            let settings: PluginSettings
+            if argument == "--config" {
+                guard let path = args.next() else { throw InputError("missing value for --config") }
+                settings = try .read(path)
+            } else {
+                settings = try .xcode()
+            }
+            versionString = settings.version
+            buildString = settings.build
+            severityString = settings.severity
+        case "--version", "--build", "--severity", "--file-list", "--output-source":
             guard let value = args.next() else { throw InputError("missing value for \(argument)") }
             switch argument {
-            case "--version":
-                guard let parsed = try? AppVersion(parsing: value) else { throw InputError("invalid marketing version: \(value)") }
-                version = parsed
-            case "--build":
-                guard let parsed = try? AppBuild(parsing: value) else { throw InputError("invalid build: \(value)") }
-                build = parsed
-            case "--severity":
-                guard let parsed = AppAvailabilityDiagnosticSeverity(rawValue: value) else { throw InputError("expected warning or error, got \(value)") }
-                defaultSeverity = parsed
+            case "--version": versionString = value
+            case "--build": buildString = value
+            case "--severity": severityString = value
+            case "--output-source": outputSourcePath = value
             default:
                 let lines = try String(contentsOfFile: value, encoding: .utf8).split(whereSeparator: \.isNewline)
                 paths += lines.map(String.init)
@@ -36,19 +70,33 @@ private func run(_ arguments: [String]) throws -> Int32 {
             paths.append(argument)
         }
     }
-    guard let version, !paths.isEmpty else {
-        throw InputError("usage: app-availability-check --version X.Y.Z [--build N] [--severity warning|error] --file-list PATH (or Swift files)")
+    guard let versionString, !paths.isEmpty else {
+        throw InputError("usage: app-availability-check (--version X.Y.Z [--build N] [--severity warning|error] | --config PATH | --xcode-build-settings) [--output-source PATH] --file-list PATH (or Swift files)")
     }
+    guard let version = try? AppVersion(parsing: versionString) else { throw InputError("invalid marketing version: \(versionString)") }
+    let build = try buildString.map { value in
+        guard let parsed = try? AppBuild(parsing: value) else { throw InputError("invalid build: \(value)") }
+        return parsed
+    }
+    let severity = try severityString.map { value in
+        guard let parsed = AppAvailabilityDiagnosticSeverity(rawValue: value) else { throw InputError("expected warning or error, got \(value)") }
+        return parsed
+    } ?? .error
     let sources = try Set(paths).sorted().map { path in
         AvailabilitySource(path: path, contents: try String(contentsOfFile: path, encoding: .utf8))
     }
-    // minBuild is an integer floor; for an Apple build A.B.C its comparison
-    // with that floor is exactly the comparison of A with the floor.
-    let findings = checkAvailability(sources: sources, version: version, build: build?.major, defaultSeverity: defaultSeverity)
+    // minBuild is an integer floor. For A.B.C its comparison is the comparison of A with the floor.
+    let findings = checkAvailability(sources: sources, version: version, build: build?.major, defaultSeverity: severity)
     for finding in findings {
         print("\(finding.path):\(finding.line):\(finding.column): \(finding.severity.rawValue): \(finding.message) [AppVersionKit]")
     }
-    return findings.contains { $0.severity == .error } ? 1 : 0
+    guard !findings.contains(where: { $0.severity == .error }) else { return 1 }
+    if let outputSourcePath {
+        try "// Generated by AppVersionKit availability check.\n".write(
+            to: URL(fileURLWithPath: outputSourcePath), atomically: true, encoding: .utf8
+        )
+    }
+    return 0
 }
 
 do {

@@ -17,6 +17,9 @@ targets:
     type: application
     platform: iOS
     sources: [AppVersionDemo]
+    buildToolPlugins:
+      - plugin: AppVersionKitAvailability
+        package: AppVersionKit
     dependencies:
       - package: AppVersionKit
     settings:

@@ -74,7 +74,27 @@ def main():
                    CP_HOME_DIR=str(work / "home"), CP_REPOS_DIR=str(work / "home/repos"),
                    CP_CACHE_DIR=str(work / "cache"), COCOAPODS_DISABLE_STATS="true")
         run("ruby", "configure.rb", cwd=demo, env=env)
-        run("pod", "install", cwd=demo, env=env)
+        gemfile = work / "Gemfile"
+        gemfile.write_text("source 'https://rubygems.org'\n"
+                           "gem 'cocoapods-appversionkit', path: ENV.fetch('AVK_PLUGIN_ROOT')\n")
+        env.update(BUNDLE_GEMFILE=str(gemfile), BUNDLE_FROZEN="false", AVK_PLUGIN_ROOT=str(root))
+        run("bundle", "lock", "--local", cwd=demo, env=env)
+        install = ["bundle", "exec", "pod", "install"]
+        run(*install, cwd=demo, env=env)
+        project_file = demo / "AppVersionDemo.xcodeproj/project.pbxproj"
+        installed = project_file.read_bytes()
+        run(*install, cwd=demo, env=env)
+        if project_file.read_bytes() != installed:
+            raise SystemExit("Repeated Pod installation changed the Xcode project")
+        build = ["xcodebuild", "build", "-workspace", "AppVersionDemo.xcworkspace", "-scheme", "AppVersionDemo",
+                 "-destination", f"platform=iOS Simulator,id={args.simulator}", "-derivedDataPath", str(work / "derived"),
+                 "ENABLE_USER_SCRIPT_SANDBOXING=YES", "MARKETING_VERSION=1.9.9", "-quiet"]
+        blocked = subprocess.run(build, cwd=demo, env=env, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+        if (not blocked.returncode or ": error: featureB() requires" not in blocked.stdout
+                or ": warning: featureA() requires" not in blocked.stdout):
+            raise SystemExit(f"Expected call-site diagnostics from the app target:\n{blocked.stdout}")
+        run(*build, "APP_AVAILABILITY_SEVERITY=warning", cwd=demo, env=env)
         check_installed_checker(demo)
         run("xcodebuild", "test", "-workspace", "AppVersionDemo.xcworkspace", "-scheme", "AppVersionDemo",
             "-destination", f"platform=iOS Simulator,id={args.simulator}", "-parallel-testing-enabled", "NO",
@@ -83,6 +103,11 @@ def main():
             ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result)]))
         if summary["passedTests"] < 7 or summary["failedTests"] or summary["skippedTests"]:
             raise SystemExit(f"Incomplete CocoaPods verification: {summary}")
+        podfile = demo / "Podfile"
+        podfile.write_text(podfile.read_text().replace("plugin 'cocoapods-appversionkit'\n", ""))
+        run(*install, cwd=demo, env=env)
+        if b"[CP-User] Check AppVersionKit availability" in project_file.read_bytes():
+            raise SystemExit("Removing the Podfile plugin left a stale build phase")
         print(f"AppVersionKit {args.version}: {summary['passedTests']} CocoaPods tests passed", flush=True)
 
 

@@ -125,6 +125,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				C7834C62756A814A7F058B68 /* PBXTargetDependency */,
 			);
 			name = AppVersionDemo;
 			packageProductDependencies = (
@@ -195,6 +196,10 @@
 			isa = PBXTargetDependency;
 			target = D2F51FEB540B4B9AAAF619A3 /* AppVersionDemo */;
 			targetProxy = D2B09D22CE51E6D4026B606D /* PBXContainerItemProxy */;
+		};
+		C7834C62756A814A7F058B68 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			productRef = E9C5CAC51B55F4827BE77DD4 /* AppVersionKitAvailability */;
 		};
 /* End PBXTargetDependency section */
 
@@ -437,6 +442,10 @@
 		60EF98858B6A603E91C3ED1B /* AppVersionKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppVersionKit;
+		};
+		E9C5CAC51B55F4827BE77DD4 /* AppVersionKitAvailability */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = "plugin:AppVersionKitAvailability";
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

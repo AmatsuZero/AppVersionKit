@@ -8,7 +8,7 @@ trap 'rm -rf "$scratch"' EXIT
 derived="${APPVERSIONKIT_DERIVED_DATA:-$scratch/demo}"
 xcodebuild -project Demo/AppVersionDemo.xcodeproj -scheme AppVersionDemo \
     -configuration Debug -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$derived" -scmProvider system -skipMacroValidation build -quiet
+    -derivedDataPath "$derived" -scmProvider system -skipMacroValidation -skipPackagePluginValidation build -quiet
 products="$derived/Build/Products"
 modules="$products/Debug-iphonesimulator"
 plugin="$(find "$products" -type f -name AppVersionMacros -perm -111 -print | head -1)"

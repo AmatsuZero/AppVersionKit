@@ -4,7 +4,7 @@
 
 ## Swift Package Manager
 
-在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.7.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
+在 Xcode 的 Package Dependencies 添加 `https://github.com/AmatsuZero/AppVersionKit.git`，选择发布标签，将产品 `AppVersionKit` 加入目标。SwiftPM 会从 [swiftlang/swift-syntax](https://github.com/swiftlang/swift-syntax) 拉取宏依赖。0.8.0 使用 Swift tools 6.4 和 SwiftSyntax 604.0.0，包的最低平台为 iOS / iPadOS 15.1、macOS 12。
 
 ```swift
 import AppVersionKit
@@ -120,23 +120,47 @@ final class PaymentSession {}
 
 宏上显式指定的级别优先。宿主可通过 `--severity warning` 或 `--severity error` 调整未写 `severity` 的声明。一次扫描会输出全部诊断，只要出现一个 error 就返回 1；仅有 warning 或无诊断时返回 0，输入错误返回 2。`severity` 控制构建提示，运行时仍由函数的 `onUnavailable` 或类的构造检查处理。版本和 build 满足后，纯版本限制的诊断会消失；动态 Feature Flag 仍需运行时检查。
 
-在 Xcode 的 App target 中，可在 Compile Sources 后添加 Run Script。下面的 CocoaPods 示例直接使用 SDK 默认值。需要按构建配置调整时，再添加自定义设置 `APP_AVAILABILITY_SEVERITY`：
+### Xcode App 使用 SwiftPM
 
-```sh
-set -eu
-for arch in $ARCHS; do
-    sources="$OBJECT_FILE_DIR_normal/$arch/$PRODUCT_MODULE_NAME.SwiftFileList"
-    if [ -s "$sources" ]; then
-        set -- --file-list "$sources" --version "$MARKETING_VERSION" --build "$CURRENT_PROJECT_VERSION"
-        if [ -n "${APP_AVAILABILITY_SEVERITY:-}" ]; then
-            set -- "$@" --severity "$APP_AVAILABILITY_SEVERITY"
-        fi
-        exec "$PODS_ROOT/AppVersionKit/Plugins/app-availability-check" "$@"
-    fi
-done
-echo "error: AppVersionKit could not find the Swift source list for $TARGET_NAME" >&2
-exit 2
+在 App target 的 **Build Phases → Run Build Tool Plug-ins** 点击 **+**，选择 `AppVersionKitAvailability`。首次构建按 Xcode 提示信任插件。日常 Build 会读取该 target 当次的 `MARKETING_VERSION`、`CURRENT_PROJECT_VERSION` 和可选的 `APP_AVAILABILITY_SEVERITY`。Demo 已配置这个阶段。
+
+### 纯 SwiftPM 消费包
+
+将以下插件声明加到需要检查的 target，包依赖可锁至 0.8.0。
+
+```swift
+.executableTarget(
+    name: "MyApp",
+    dependencies: [.product(name: "AppVersionKit", package: "AppVersionKit")],
+    plugins: [.plugin(name: "AppVersionKitAvailability", package: "AppVersionKit")]
+)
 ```
+
+在消费包的 `Package.swift` 旁创建 `AppVersionKit.json`。营销版本与 build 都是字符串，可选的 `severity` 默认为 `"error"`。修改配置后再次运行 `swift build` 会重新检查。Xcode App target 直接使用自己的 Build Settings，无需这份 JSON。
+
+```json
+{"version": "1.15.0", "build": "3", "severity": "warning"}
+```
+
+### CocoaPods App
+
+GitHub 提供 SDK 源码及本地打包脚本。已有私有 Specs 源的项目可先按下方示例打包 Pod 并发布到自己的源。调用点插件支持含有 `Plugins/app-availability-check` 的二进制 Pod。
+
+```ruby
+# Gemfile
+gem 'cocoapods-appversionkit', git: 'https://github.com/AmatsuZero/AppVersionKit.git', tag: '0.8.0'
+```
+
+```ruby
+# Podfile（保留项目现有的 Specs 源）
+plugin 'cocoapods-appversionkit'
+
+target 'MyApp' do
+  pod 'AppVersionKit', '0.8.0'
+end
+```
+
+执行 `bundle install` 和 `bundle exec pod install`。每个依赖该 Pod 的 App target 都会在工程文件中生成 **[CP-User] Check AppVersionKit availability**，它调用 Pods 下的脚本。重复安装会复用同一阶段。迁移时先删除旧的手写检查阶段。移除 Podfile 的插件声明并重新安装 Pods 后，这个阶段会随之移除。CocoaPods 和 SwiftPM 的插件在同一 target 中选一种即可。
 
 检查一次处理一个 target 的 Swift 源文件。它识别直接构造、可按名称和参数标签定位的直接调用，以及调用位置所在分支的简单 `if` 和 `guard`。给包装方法标上覆盖被调用方要求的 `@AppAvailable`，会把提示移到包装方法的未保护调用点。
 
@@ -152,9 +176,9 @@ swift test -Xswiftc -DAVK_ALTERNATE --filter ConsumerBehaviorTests
 在 Xcode 打开 [Demo](Demo/AppVersionDemo.xcodeproj) 可运行 iOS 示例。项目也包含 CocoaPods 的本地打包与模拟器消费测试，可以在 Apple Silicon Mac 上使用已验证的 Xcode 27.2、CocoaPods 1.17.0 运行。GitHub 发布的是源码快照。
 
 ```sh
-Scripts/package-pod.sh 0.7.0 build/pod
-python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.7.0.zip \
-  --version 0.7.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
+Scripts/package-pod.sh 0.8.0 build/pod
+python3 Scripts/check-pod-consumer.py --archive build/pod/AppVersionKit-0.8.0.zip \
+  --version 0.8.0 --simulator "$SIMULATOR_UDID" --result PodTests.xcresult
 ```
 
 ## 版权

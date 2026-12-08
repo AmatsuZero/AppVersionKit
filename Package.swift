@@ -7,7 +7,8 @@ let package = Package(
     platforms: [.macOS(.v12), .iOS("15.1")],
     products: [
         .library(name: "AppVersionKit", targets: ["AppVersionKit"]),
-        .executable(name: "app-availability-check", targets: ["AppAvailabilityCheck"])
+        .executable(name: "app-availability-check", targets: ["app-availability-check"]),
+        .plugin(name: "AppVersionKitAvailability", targets: ["AppVersionKitAvailability"])
     ],
     dependencies: [.package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0")],
     targets: [
@@ -18,7 +19,12 @@ let package = Package(
             .product(name: "SwiftParser", package: "swift-syntax"),
             .product(name: "SwiftSyntax", package: "swift-syntax")
         ]),
-        .executableTarget(name: "AppAvailabilityCheck", dependencies: ["AppAvailabilityCheckCore", "AppVersionModel"]),
+        .executableTarget(name: "app-availability-check", dependencies: ["AppAvailabilityCheckCore", "AppVersionModel"], path: "Sources/AppAvailabilityCheck"),
+        .plugin(
+            name: "AppVersionKitAvailability",
+            capability: .buildTool(),
+            dependencies: ["app-availability-check"]
+        ),
         .testTarget(name: "AppAvailabilityCheckCoreTests", dependencies: ["AppAvailabilityCheckCore", "AppVersionModel"]),
         .macro(name: "AppVersionMacros", dependencies: [
             "AppVersionModel",
