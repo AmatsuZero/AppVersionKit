@@ -66,7 +66,11 @@ AppVersionRuntime.configureAvailabilityEventHandler { event in
 
 ## Feature Flag
 
-从 `0.3.0` 起，函数、类构造和 Bool 查询都能指定业务开关。宿主在启动时安装自己的 Provider。例如，下面的 Provider 使用已加载到内存中的开关集合：
+从 `0.3.0` 起，函数、类构造和 Bool 查询都能指定业务开关。这里的 `feature` 是运行时开关的键名（如 `"NewPayment"`），不是 Xcode Build Settings 里的预处理宏或 `#if` 编译条件——`@AppAvailable` 在编译期生成检查代码，开关值则由宿主在运行时提供的 Provider 决定。
+
+版本号来自打包时写入的 Bundle，运行期固定，控制「哪些 App 版本可以用」；feature 由 Provider 在运行时回答，控制「同一版本内，此刻这个用户能不能用」。两者组合起来可以做灰度发布、A/B 实验或服务端关停，而不必重新发版。
+
+SDK 不负责拉取或存储开关值，也不发网络请求；键名原样传给 Provider，数据来源由你决定：启动时加载的远程配置、按用户或地区计算的分组、UserDefaults 等。宿主在启动时安装自己的 Provider，例如使用已加载到内存中的开关集合：
 
 ```swift
 struct AppFlags: FeatureFlagProvider {
@@ -87,7 +91,7 @@ let canShowPayment = AppVersionRuntime.isAvailable(min: .init(1, 11, 0), minBuil
 
 版本和 build 都满足后才同步查询开关。仅指定 `feature` 时可以单独按开关判断。宏要求非空且包含非空白字符的字符串字面量，`nil` 表示没有开关约束。SDK 将键按原样传给 Provider。未配置 Provider 时查询返回 `false`；自定义 Provider 应对未知键返回 `false`。函数沿用 `.assert` 或 `.skip`，类在创建时执行检查。
 
-宿主可以重新安装线程安全的 Provider；进行中的查询可以使用之前的 Provider。SDK 本身不发网络请求。测试可用同步或异步的 `AppVersionRuntime.withFeatureFlagProvider(_:operation:)` 临时覆盖开关，退出作用域后恢复；版本 Provider 可独立覆盖。
+宿主可以重新安装线程安全的 Provider；进行中的查询可以使用之前的 Provider。测试可用同步或异步的 `AppVersionRuntime.withFeatureFlagProvider(_:operation:)` 临时覆盖开关，退出作用域后恢复；版本 Provider 可独立覆盖。
 
 ## 在构建时检查调用点
 
